@@ -1,9 +1,10 @@
 """Inference wrapper around the in-house CivicLens image classifier.
 
-The model is trained with `python -m ml.train` and exported as TorchScript to
-ml/artifacts/model.pt (+ labels.json). If those artifacts (or torch itself) are
-missing we do NOT fake a prediction: we report `model_ready=False`, return a flat
-distribution, and the API routes the report to the triage desk so a human decides.
+Train with `python -m ml.train`; it writes backend/model/model.onnx + labels.json.
+Inference uses onnxruntime (tiny, no PyTorch needed), so it fits on free hosting.
+
+If the model files are missing we do NOT fake a prediction: we report `model_ready=False`,
+return a flat distribution, and the API routes the report to the triage desk.
 """
 from __future__ import annotations
 
@@ -14,14 +15,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
 
+import numpy as np
 from PIL import Image
 
 from ..config import get_settings
 
 log = logging.getLogger("civiclens.classifier")
 
-IMAGENET_MEAN = (0.485, 0.456, 0.406)
-IMAGENET_STD = (0.229, 0.224, 0.225)
+MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32).reshape(1, 1, 3)
+STD = np.array([0.229, 0.224, 0.225], dtype=np.float32).reshape(1, 1, 3)
 IMG_SIZE = 224
 
 
@@ -42,12 +44,10 @@ class Classifier:
     def __init__(self) -> None:
         self._lock = Lock()
         self._loaded = False
-        self._model = None
+        self._session = None
         self._labels: list[str] = []
-        self._torch = None
         self._version = "untrained"
 
-    # ----- loading -----
     def _load(self) -> None:
         if self._loaded:
             return
@@ -61,30 +61,29 @@ class Classifier:
                 log.warning("No trained model at %s — AI classification disabled", model_path)
                 return
             try:
-                import torch
+                import onnxruntime as ort
 
-                self._torch = torch
                 self._labels = json.loads(labels_path.read_text())["labels"]
-                self._model = torch.jit.load(str(model_path), map_location="cpu").eval()
+                self._session = ort.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
                 self._version = f"civiclens-mnv3-{int(model_path.stat().st_mtime)}"
                 log.info("Loaded model %s with %d classes", self._version, len(self._labels))
             except Exception:  # noqa: BLE001 — never crash the API on a bad artifact
                 log.exception("Failed to load classifier; falling back to triage mode")
-                self._model = None
+                self._session = None
 
     @property
     def ready(self) -> bool:
         self._load()
-        return self._model is not None
+        return self._session is not None
 
     @property
     def labels(self) -> list[str]:
         self._load()
         return self._labels
 
-    # ----- inference -----
-    def _preprocess(self, image_bytes: bytes):
-        torch = self._torch
+    @staticmethod
+    def _preprocess(image_bytes: bytes) -> np.ndarray:
+        # Mirrors ml/train.py validation transform: resize short side to 256, center-crop 224, ImageNet normalise.
         img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
         w, h = img.size
         scale = 256 / min(w, h)
@@ -92,31 +91,19 @@ class Classifier:
         w, h = img.size
         left, top = (w - IMG_SIZE) // 2, (h - IMG_SIZE) // 2
         img = img.crop((left, top, left + IMG_SIZE, top + IMG_SIZE))
-        tensor = torch.frombuffer(bytearray(img.tobytes()), dtype=torch.uint8)
-        tensor = tensor.view(IMG_SIZE, IMG_SIZE, 3).permute(2, 0, 1).float() / 255.0
-        mean = torch.tensor(IMAGENET_MEAN).view(3, 1, 1)
-        std = torch.tensor(IMAGENET_STD).view(3, 1, 1)
-        return ((tensor - mean) / std).unsqueeze(0)
+        arr = (np.asarray(img, dtype=np.float32) / 255.0 - MEAN) / STD
+        return arr.transpose(2, 0, 1)[None].astype(np.float32)
 
     def predict(self, image_bytes: bytes, fallback_keys: list[str]) -> ClassifierResult:
         self._load()
-        if self._model is None:
+        if self._session is None:
             n = max(len(fallback_keys), 1)
-            return ClassifierResult(
-                predictions=[Prediction(k, 1.0 / n) for k in fallback_keys],
-                model_name="untrained",
-                model_ready=False,
-            )
-        torch = self._torch
-        with torch.inference_mode():
-            logits = self._model(self._preprocess(image_bytes))
-            probs = torch.softmax(logits, dim=1)[0].tolist()
-        preds = sorted(
-            (Prediction(label, float(p)) for label, p in zip(self._labels, probs)),
-            key=lambda p: p.confidence,
-            reverse=True,
-        )
-        return ClassifierResult(predictions=preds, model_name=self._version, model_ready=True)
+            return ClassifierResult([Prediction(k, 1.0 / n) for k in fallback_keys], "untrained", False)
+        logits = self._session.run(None, {"input": self._preprocess(image_bytes)})[0][0]
+        e = np.exp(logits - logits.max())
+        probs = (e / e.sum()).tolist()
+        preds = sorted((Prediction(l, float(p)) for l, p in zip(self._labels, probs)), key=lambda p: p.confidence, reverse=True)
+        return ClassifierResult(preds, self._version, True)
 
 
 classifier = Classifier()
