@@ -59,3 +59,4 @@ jobs:
         with:
           name: CivicLens-apk
           path: "**/app-debug.apk"
+          
