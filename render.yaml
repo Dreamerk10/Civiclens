@@ -1,0 +1,18 @@
+# Put this file at the TOP LEVEL of your GitHub repo (next to the civiclens folder).
+services:
+  - type: web
+    name: civiclens-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./civiclens/backend/Dockerfile
+    dockerContext: ./civiclens/backend
+    healthCheckPath: /api/health
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        value: sqlite:////tmp/civiclens.db
+      - key: UPLOAD_DIR
+        value: /tmp/uploads
+      - key: SEED_DEMO_DATA
+        value: "true"
