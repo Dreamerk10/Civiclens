@@ -8,32 +8,54 @@ on:
 jobs:
   apk:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: civiclens/frontend
     steps:
       - uses: actions/checkout@v4
+
+      - name: Show repo layout
+        run: |
+          echo "--- top level ---"; ls -la
+          echo "--- package.json files ---"
+          find . -name package.json -not -path "*/node_modules/*" | head
+          echo "--- gradlew files ---"
+          find . -name gradlew | head
+
+      - name: Find the app folder
+        id: find
+        run: |
+          APP=$(dirname "$(find . -name capacitor.config.ts -not -path '*/node_modules/*' | head -1)")
+          echo "App folder: $APP"
+          echo "dir=$APP" >> "$GITHUB_OUTPUT"
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: civiclens/frontend/package-lock.json
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
-      - run: npm ci
+
+      - name: Install
+        working-directory: ${{ steps.find.outputs.dir }}
+        run: npm install
+
       - name: Build web app
+        working-directory: ${{ steps.find.outputs.dir }}
         env:
           VITE_API_URL: ${{ vars.API_URL }}
         run: npm run build
-      - run: npx cap sync android
+
+      - name: Sync Capacitor
+        working-directory: ${{ steps.find.outputs.dir }}
+        run: npx cap sync android
+
       - name: Build debug APK
-        working-directory: civiclens/frontend/android
+        working-directory: ${{ steps.find.outputs.dir }}/android
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
+
       - uses: actions/upload-artifact@v4
         with:
           name: CivicLens-apk
-          path: civiclens/frontend/android/app/build/outputs/apk/debug/app-debug.apk
+          path: "**/app-debug.apk"
