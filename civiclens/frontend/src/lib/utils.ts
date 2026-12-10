@@ -23,6 +23,18 @@ export const CATEGORY_ICONS: Record<string, LucideIcon> = {
   graffiti: SprayCan,
   other: HelpCircle,
 };
+/** Per-issue colour, used for icon tiles across the app. Literal classes so Tailwind keeps them. */
+export const CATEGORY_TINT: Record<string, string> = {
+  pothole: "bg-amber-500/15 text-amber-600 dark:text-amber-400",
+  garbage: "bg-lime-500/15 text-lime-700 dark:text-lime-400",
+  water_leak: "bg-sky-500/15 text-sky-600 dark:text-sky-400",
+  streetlight: "bg-yellow-400/20 text-yellow-700 dark:text-yellow-300",
+  fallen_tree: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
+  graffiti: "bg-fuchsia-500/15 text-fuchsia-600 dark:text-fuchsia-400",
+  other: "bg-slate-500/15 text-slate-600 dark:text-slate-300",
+};
+export const categoryTint = (key: string): string => CATEGORY_TINT[key] ?? CATEGORY_TINT.other;
+
 export const categoryIcon = (key: string): LucideIcon => CATEGORY_ICONS[key] ?? HelpCircle;
 
 export type Tone = "neutral" | "primary" | "success" | "warning" | "danger" | "info";

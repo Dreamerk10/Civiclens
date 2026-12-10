@@ -1,58 +1,69 @@
 @import "tailwindcss";
-@import "@fontsource-variable/inter";
-@import "@fontsource-variable/plus-jakarta-sans";
+@import "@fontsource-variable/bricolage-grotesque";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* ---------- Design tokens ---------- */
+/* ---------- Design tokens: "ink & hi-vis" ----------
+   Light = warm paper + ink, with a lime highlight.
+   Dark  = near-black ink, with a lime primary.
+   --primary flips between ink (light) and lime (dark) so buttons, charts and
+   focus rings always have maximum contrast against the page. */
 :root {
-  --background: #f6f6f2;
-  --foreground: #16211e;
+  --background: #eef6f4;
+  --foreground: #06201d;
   --card: #ffffff;
-  --card-foreground: #16211e;
-  --muted: #eeeee8;
-  --muted-foreground: #62706a;
-  --border: #e3e3da;
-  --input: #d9d9cf;
+  --card-foreground: #06201d;
+  --muted: #e1eeeb;
+  --muted-foreground: #557370;
+  --border: #d3e5e1;
+  --input: #c2d9d4;
   --primary: #0f766e;
   --primary-foreground: #ffffff;
-  --primary-soft: #dcf2ee;
-  --ring: #0f766e;
+  --primary-soft: #d5f2ec;
+  --ring: #0d9488;
+  --signal: #0d9488;
+  --signal-foreground: #ffffff;
+  --glow: 20 184 166;
 
   --success: #15803d;
-  --success-soft: #dcf4e3;
-  --warning: #a65b07;
-  --warning-soft: #fcebc5;
-  --danger: #b42318;
-  --danger-soft: #fde4e1;
+  --success-soft: #d8f3e2;
+  --warning: #a35a00;
+  --warning-soft: #fbe9c4;
+  --danger: #c0261c;
+  --danger-soft: #fde0dc;
   --info: #1d4ed8;
-  --info-soft: #e0eafd;
+  --info-soft: #dfe8fd;
 
   --radius: 16px;
 }
 
 .dark {
-  --background: #0a1110;
-  --foreground: #e8efec;
-  --card: #111b19;
-  --card-foreground: #e8efec;
-  --muted: #17231f;
-  --muted-foreground: #8ea39c;
-  --border: #1f2e2a;
-  --input: #2a3c37;
-  --primary: #2fc4ae;
-  --primary-foreground: #04201b;
-  --primary-soft: #11332e;
-  --ring: #2fc4ae;
+  --background: #04110f;
+  --foreground: #e6f4f1;
+  --card: #0a1d1a;
+  --card-foreground: #e6f4f1;
+  --muted: #0f2925;
+  --muted-foreground: #7fa39d;
+  --border: #143430;
+  --input: #1d4540;
+  --primary: #2dd4bf;
+  --primary-foreground: #022622;
+  --primary-soft: #0c3530;
+  --ring: #2dd4bf;
+  --signal: #2dd4bf;
+  --signal-foreground: #022622;
+  --glow: 45 212 191;
 
   --success: #4ade80;
-  --success-soft: #11301c;
-  --warning: #f5b544;
-  --warning-soft: #3a2a0c;
-  --danger: #f87c70;
-  --danger-soft: #3b1613;
-  --info: #7aa2ff;
-  --info-soft: #14244a;
+  --success-soft: #0d2e1d;
+  --warning: #fbbf24;
+  --warning-soft: #33280b;
+  --danger: #f87171;
+  --danger-soft: #3a1515;
+  --info: #7dabff;
+  --info-soft: #11233f;
 }
 
 @theme inline {
@@ -68,6 +79,8 @@
   --color-primary-foreground: var(--primary-foreground);
   --color-primary-soft: var(--primary-soft);
   --color-ring: var(--ring);
+  --color-signal: var(--signal);
+  --color-signal-foreground: var(--signal-foreground);
   --color-success: var(--success);
   --color-success-soft: var(--success-soft);
   --color-warning: var(--warning);
@@ -77,13 +90,15 @@
   --color-info: var(--info);
   --color-info-soft: var(--info-soft);
 
-  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Plus Jakarta Sans Variable", "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Bricolage Grotesque Variable", "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --radius-md: calc(var(--radius) - 6px);
-  --radius-lg: calc(var(--radius) - 2px);
-  --radius-xl: var(--radius);
-  --radius-2xl: calc(var(--radius) + 6px);
+  --radius-md: calc(var(--radius) - 4px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --radius-3xl: calc(var(--radius) + 14px);
 }
 
 @layer base {
@@ -101,15 +116,31 @@
     background: var(--background);
     color: var(--foreground);
     font-family: var(--font-sans);
-    font-feature-settings: "cv11", "ss01";
+    font-feature-settings: "ss01", "cv11";
     -webkit-font-smoothing: antialiased;
     overscroll-behavior-y: none;
+  }
+  /* Ambient teal aurora behind every screen */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background:
+      radial-gradient(60rem 30rem at 10% -8%, rgb(var(--glow) / 0.16), transparent 60%),
+      radial-gradient(40rem 26rem at 105% 10%, rgb(56 189 248 / 0.09), transparent 60%),
+      radial-gradient(50rem 30rem at 50% 115%, rgb(var(--glow) / 0.08), transparent 60%);
+  }
+  #root {
+    position: relative;
+    z-index: 1;
   }
   h1,
   h2,
   h3 {
     font-family: var(--font-display);
-    letter-spacing: -0.02em;
+    letter-spacing: -0.025em;
   }
   button,
   [role="button"] {
@@ -118,6 +149,10 @@
   :focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--signal);
+    color: var(--signal-foreground);
   }
 }
 
@@ -137,27 +172,83 @@
   .scrollbar-none::-webkit-scrollbar {
     display: none;
   }
+  /* Small uppercase mono label used for section tags, stat labels, references */
+  .eyebrow {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+  }
+  /* Blueprint grid using the current text colour */
+  .bg-grid {
+    background-image:
+      linear-gradient(to right, color-mix(in oklab, currentColor 14%, transparent) 1px, transparent 1px),
+      linear-gradient(to bottom, color-mix(in oklab, currentColor 14%, transparent) 1px, transparent 1px);
+    background-size: 28px 28px;
+  }
+  .bg-dots {
+    background-image: radial-gradient(color-mix(in oklab, currentColor 22%, transparent) 1px, transparent 1.2px);
+    background-size: 16px 16px;
+  }
+  /* Card surface with a soft teal edge highlight */
+  .surface {
+    border: 1px solid transparent;
+    background:
+      linear-gradient(var(--card), var(--card)) padding-box,
+      linear-gradient(155deg, rgb(var(--glow) / 0.45), var(--border) 38%, var(--border) 70%, rgb(var(--glow) / 0.18)) border-box;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 12px 32px -18px rgb(var(--glow) / 0.35);
+  }
+  .dark .surface {
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 18px 40px -24px rgb(0 0 0 / 0.8);
+  }
+  /* Hero: deep teal mesh gradient, same in both themes */
+  .bg-hero {
+    background:
+      radial-gradient(28rem 18rem at 92% 0%, rgb(94 234 212 / 0.75), transparent 60%),
+      radial-gradient(22rem 16rem at 0% 100%, rgb(56 189 248 / 0.35), transparent 60%),
+      radial-gradient(30rem 20rem at 60% 120%, rgb(20 184 166 / 0.55), transparent 60%),
+      linear-gradient(140deg, #0b4f4a 0%, #0f766e 45%, #0d9488 100%);
+  }
+  .glass {
+    background: rgb(255 255 255 / 0.14);
+    border: 1px solid rgb(255 255 255 / 0.22);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+  .text-gradient {
+    background: linear-gradient(100deg, var(--primary), #38bdf8);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .glow-signal {
+    box-shadow:
+      0 0 0 1px rgb(var(--glow) / 0.5),
+      0 0 28px -6px rgb(var(--glow) / 0.6);
+  }
 }
 
 /* Scan line shown over the photo while the AI analyses it */
 @keyframes scan {
   0% {
-    transform: translateY(-10%);
+    top: -7rem;
     opacity: 0;
   }
-  15% {
+  10% {
     opacity: 1;
   }
-  85% {
+  90% {
     opacity: 1;
   }
   100% {
-    transform: translateY(110%);
+    top: 100%;
     opacity: 0;
   }
 }
 .animate-scan {
-  animation: scan 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  animation: scan 2.2s cubic-bezier(0.45, 0, 0.25, 1) infinite;
 }
 
 @keyframes shimmer {
@@ -166,8 +257,22 @@
   }
 }
 
+@keyframes drift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -10px, 0);
+  }
+}
+.animate-drift {
+  animation: drift 5s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .animate-scan {
+  .animate-scan,
+  .animate-drift {
     animation: none;
   }
 }

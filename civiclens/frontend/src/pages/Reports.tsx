@@ -72,12 +72,12 @@ export function ReportsPage() {
 
   return (
     <>
-      <PageHeader title="Reports" subtitle={scope === "mine" ? "Everything you've reported." : "Issues reported by people around you."} />
+      <PageHeader eyebrow="Tracker" title="Reports" subtitle={scope === "mine" ? "Everything you've reported." : "Issues reported by people around you."} />
       <div className="space-y-3">
         <Segmented<Scope> value={scope} onChange={setScope} options={[{ value: "mine", label: "Mine" }, { value: "all", label: "Community" }]} className="max-w-xs" />
         <div className="relative">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by place or reference" className="pl-10" aria-label="Search reports" />
+          <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by place or reference" className="pl-11" aria-label="Search reports" />
         </div>
         <div className="scrollbar-none -mx-4 overflow-x-auto px-4">
           <Segmented<Filter>

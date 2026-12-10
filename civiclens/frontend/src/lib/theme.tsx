@@ -13,7 +13,7 @@ function initial(): Theme {
   } catch {
     /* ignore */
   }
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  return "dark";
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
@@ -21,12 +21,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#0a1110" : "#f6f6f2");
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#04110f" : "#eef6f4");
     if (Capacitor.isNativePlatform()) {
       // Lazy import keeps the web bundle lean and avoids touching native APIs in the browser.
       import("@capacitor/status-bar").then(({ StatusBar, Style }) => {
         StatusBar.setStyle({ style: theme === "dark" ? Style.Dark : Style.Light }).catch(() => undefined);
-        StatusBar.setBackgroundColor({ color: theme === "dark" ? "#0a1110" : "#f6f6f2" }).catch(() => undefined);
+        StatusBar.setBackgroundColor({ color: theme === "dark" ? "#04110f" : "#eef6f4" }).catch(() => undefined);
       });
     }
   }, [theme]);

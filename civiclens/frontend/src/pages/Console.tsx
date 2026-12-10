@@ -67,11 +67,11 @@ export function ConsolePage() {
   const s = dash.data?.stats;
   return (
     <>
-      <PageHeader title="Console" subtitle={user?.department ? `${user.department.name} · work queue` : "All departments · work queue"} />
+      <PageHeader eyebrow="Work queue" title="Console" subtitle={user?.department ? `${user.department.name} · work queue` : "All departments · work queue"} />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {!s ? (
-          Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-[116px] rounded-2xl" />)
+          Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-[148px] rounded-3xl" />)
         ) : (
           <>
             <StatCard index={0} label="Open" value={s.open} icon={FolderOpen} tone="info" hint={`${s.total} total`} />
@@ -98,8 +98,8 @@ export function ConsolePage() {
           />
         </div>
         <div className="relative md:w-72">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search reference or place" className="h-10 pl-10" aria-label="Search" />
+          <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search reference or place" className="h-11 pl-11" aria-label="Search" />
         </div>
       </div>
 
@@ -118,7 +118,7 @@ export function ConsolePage() {
             {/* Desktop: table */}
             <Card className="hidden overflow-hidden md:block">
               <table className="w-full text-left text-sm">
-                <thead className="border-b bg-muted/50 text-xs uppercase tracking-wide text-muted-foreground">
+                <thead className="border-b bg-muted/50 font-mono text-[11px] uppercase tracking-[0.1em] text-muted-foreground">
                   <tr>
                     <th className="px-4 py-3 font-medium">Report</th>
                     <th className="px-3 py-3 font-medium">Status</th>
@@ -136,9 +136,9 @@ export function ConsolePage() {
                       <tr key={r.id} className="transition-colors hover:bg-muted/40">
                         <td className="px-4 py-3">
                           <button onClick={() => navigate(`/reports/${r.id}`)} className="flex items-center gap-3 text-left">
-                            <img src={imageUrl(r.image_url)} alt="" className="size-11 rounded-lg object-cover" loading="lazy" />
+                            <img src={imageUrl(r.image_url)} alt="" className="size-12 rounded-xl object-cover" loading="lazy" />
                             <span className="min-w-0">
-                              <span className="flex items-center gap-1.5 font-medium"><Icon className="size-3.5 text-primary" />{r.title}{r.needs_triage && <Badge tone="warning">Triage</Badge>}</span>
+                              <span className="flex items-center gap-1.5 font-medium"><Icon className="size-3.5" />{r.title}{r.needs_triage && <Badge tone="warning">Triage</Badge>}</span>
                               <span className="block max-w-[18rem] truncate text-xs text-muted-foreground tabular">{r.reference} · {r.address || r.department.name} · {timeAgo(r.created_at)}</span>
                             </span>
                           </button>

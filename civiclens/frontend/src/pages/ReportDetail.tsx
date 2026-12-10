@@ -16,18 +16,18 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api, imageUrl } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAsync } from "@/lib/hooks";
-import { categoryIcon, dueLabel, formatDateTime, isStaff, STATUS_META } from "@/lib/utils";
+import { categoryIcon, categoryTint, dueLabel, formatDateTime, isStaff, STATUS_META } from "@/lib/utils";
 import type { ReportDetail, Status } from "@/lib/types";
 
 const STAFF_STATUSES: Status[] = ["assigned", "in_progress", "resolved", "rejected"];
 
 function Row({ icon: Icon, label, children }: { icon: typeof MapPin; label: string; children: React.ReactNode }) {
   return (
-    <div className="flex gap-3 py-3">
-      <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+    <div className="flex gap-3.5 py-3.5">
+      <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-xl bg-muted"><Icon className="size-4 text-muted-foreground" /></span>
       <div className="min-w-0 flex-1">
-        <p className="text-xs text-muted-foreground">{label}</p>
-        <div className="mt-0.5 text-sm font-medium">{children}</div>
+        <p className="eyebrow !text-[10px]">{label}</p>
+        <div className="mt-1 text-[15px] font-semibold">{children}</div>
       </div>
     </div>
   );
@@ -66,9 +66,9 @@ export function ReportDetailPage() {
     return (
       <div className="space-y-4">
         <Skeleton className="h-10 w-24" />
-        <Skeleton className="aspect-video rounded-3xl" />
-        <Skeleton className="h-28 rounded-2xl" />
-        <Skeleton className="h-64 rounded-2xl" />
+        <Skeleton className="aspect-video rounded-[32px]" />
+        <Skeleton className="h-28 rounded-3xl" />
+        <Skeleton className="h-64 rounded-3xl" />
       </div>
     );
 
@@ -78,15 +78,19 @@ export function ReportDetailPage() {
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-      <button onClick={() => (window.history.length > 1 ? navigate(-1) : navigate("/reports"))} className="-ml-2 mb-3 flex h-10 items-center gap-1 rounded-full px-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground">
-        <ChevronLeft className="size-5" /> Back
+      <button onClick={() => (window.history.length > 1 ? navigate(-1) : navigate("/reports"))} className="mb-5 flex h-10 items-center gap-1 rounded-full border bg-card pl-2.5 pr-4 text-sm font-semibold transition-colors hover:bg-muted">
+        <ChevronLeft className="size-[18px]" /> Back
       </button>
 
       <div className="grid gap-5 lg:grid-cols-5">
         <div className="space-y-5 lg:col-span-3">
-          <div className="relative overflow-hidden rounded-3xl border bg-muted">
+          <div className="relative overflow-hidden rounded-[32px] bg-muted">
             <img src={imageUrl(r.image_url)} alt={r.title} className="aspect-[4/3] w-full object-cover" />
-            <div className="absolute left-3 top-3 flex gap-1.5">
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-black/20" />
+            {["left-4 top-4 border-l-[3px] border-t-[3px] rounded-tl-xl", "right-4 top-4 border-r-[3px] border-t-[3px] rounded-tr-xl", "left-4 bottom-4 border-l-[3px] border-b-[3px] rounded-bl-xl", "right-4 bottom-4 border-r-[3px] border-b-[3px] rounded-br-xl"].map((c) => (
+              <span key={c} className={`pointer-events-none absolute size-7 border-signal ${c}`} />
+            ))}
+            <div className="absolute left-7 top-7 flex gap-1.5">
               <StatusBadge status={r.status} />
               {r.is_overdue && <OverdueBadge />}
             </div>
@@ -95,10 +99,8 @@ export function ReportDetailPage() {
           <div>
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-xs font-medium tabular text-muted-foreground">{r.reference}</p>
-                <h1 className="mt-0.5 flex items-center gap-2 font-display text-2xl font-bold leading-tight">
-                  <Icon className="size-6 shrink-0 text-primary" /> <span>{r.title}</span>
-                </h1>
+                <p className="eyebrow flex items-center gap-2"><span className={`grid size-6 place-items-center rounded-lg ${categoryTint(r.category.key)}`}><Icon className="size-3.5" strokeWidth={2.4} /></span>{r.reference}</p>
+                <h1 className="mt-2 font-display text-[34px] font-extrabold leading-[0.98] tracking-tight">{r.title}</h1>
               </div>
               <Button variant={r.has_upvoted ? "soft" : "outline"} size="sm" loading={busy === "vote"} onClick={() => act("vote", () => api.upvote(r.id), r.has_upvoted ? "Support removed" : "Thanks for backing this")} aria-pressed={r.has_upvoted}>
                 <ThumbsUp className={r.has_upvoted ? "fill-current" : ""} /> {r.upvote_count}
@@ -139,7 +141,7 @@ export function ReportDetailPage() {
           </Card>
 
           {staff && (
-            <Card className="border-primary/25">
+            <Card>
               <CardHeader><CardTitle>Official actions</CardTitle></CardHeader>
               <CardContent className="space-y-4">
                 <div>
@@ -168,10 +170,10 @@ export function ReportDetailPage() {
               {r.escalation_level > 0 && !closed && <EscalatedBadge title={r.escalation_title} />}
             </CardHeader>
             <CardContent>
-              <div className={`mb-5 flex items-center gap-2.5 rounded-xl px-3.5 py-3 text-sm ${closed ? "bg-success-soft text-success" : r.is_overdue ? "bg-danger-soft text-danger" : "bg-muted text-muted-foreground"}`}>
+              <div className={`mb-6 flex items-center gap-2.5 rounded-2xl px-4 py-3.5 text-sm ${closed ? "bg-success-soft text-success" : r.is_overdue ? "bg-danger-soft text-danger" : "bg-muted text-foreground"}`}>
                 <CalendarClock className="size-4 shrink-0" />
-                <span className="font-medium">{closed ? (r.status === "resolved" ? "Resolved" : "Closed") : dueLabel(r.due_at)}</span>
-                {!closed && <span className="ml-auto text-xs opacity-80">{r.escalation_title}</span>}
+                <span className="font-mono text-[13px] font-semibold uppercase tracking-wide">{closed ? (r.status === "resolved" ? "Resolved" : "Closed") : dueLabel(r.due_at)}</span>
+                {!closed && <span className="ml-auto font-mono text-[11px] uppercase tracking-wide opacity-70">{r.escalation_title}</span>}
               </div>
               <EscalationLadder level={r.escalation_level} closed={closed} />
               {r.can_escalate && (

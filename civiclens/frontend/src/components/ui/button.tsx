@@ -5,23 +5,24 @@ import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl text-sm font-medium transition-[background,color,transform,box-shadow] duration-150 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0",
+  "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full text-sm font-semibold tracking-[-0.005em] transition-[background,color,transform,border-color] duration-150 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-45 [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:bg-primary/90",
+        default: "bg-primary text-primary-foreground hover:opacity-90",
+        signal: "bg-signal text-signal-foreground hover:opacity-90",
         secondary: "bg-muted text-foreground hover:bg-muted/70",
-        outline: "border border-input bg-card text-foreground hover:bg-muted",
+        outline: "border border-input bg-transparent text-foreground hover:border-foreground/40 hover:bg-muted/60",
         ghost: "text-foreground hover:bg-muted",
-        soft: "bg-primary-soft text-primary hover:bg-primary-soft/70",
-        destructive: "bg-danger text-white hover:bg-danger/90 dark:text-[#2b0a07]",
-        warning: "bg-warning-soft text-warning hover:bg-warning-soft/70",
+        soft: "bg-primary-soft text-primary hover:opacity-85",
+        destructive: "bg-danger text-white hover:opacity-90 dark:text-[#2b0a07]",
+        warning: "bg-warning-soft text-warning hover:opacity-85",
       },
       size: {
-        sm: "h-9 px-3.5",
+        sm: "h-9 px-4",
         md: "h-11 px-5",
-        lg: "h-12 px-6 text-[15px]",
-        icon: "size-10 rounded-full",
+        lg: "h-[52px] px-7 text-[15px]",
+        icon: "size-10",
       },
     },
     defaultVariants: { variant: "default", size: "md" },

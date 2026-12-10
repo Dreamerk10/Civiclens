@@ -37,7 +37,7 @@ function StaffOnly() {
 
 function ThemedToaster() {
   const { theme } = useTheme();
-  return <Toaster theme={theme} position="top-center" offset={{ top: "calc(env(safe-area-inset-top) + 12px)" }} toastOptions={{ style: { borderRadius: 14, fontFamily: "var(--font-sans)" } }} />;
+  return <Toaster theme={theme} position="top-center" offset={{ top: "calc(env(safe-area-inset-top) + 12px)" }} toastOptions={{ style: { borderRadius: 20, fontFamily: "var(--font-sans)", fontWeight: 600, background: "var(--card)", color: "var(--foreground)", border: "1px solid var(--border)" } }} />;
 }
 
 export default function App() {
