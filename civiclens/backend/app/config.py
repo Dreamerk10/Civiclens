@@ -19,9 +19,9 @@ class Settings(BaseSettings):
     upload_dir: Path = BASE_DIR / "uploads"
     max_upload_mb: int = 8
 
-    # AI model artifacts produced by `python -m ml.train`
-    model_path: Path = ROOT_DIR / "ml" / "artifacts" / "model.pt"
-    labels_path: Path = ROOT_DIR / "ml" / "artifacts" / "labels.json"
+    # AI model artifacts produced by `python -m ml.train` (ONNX, served with onnxruntime)
+    model_path: Path = BASE_DIR / "model" / "model.onnx"
+    labels_path: Path = BASE_DIR / "model" / "labels.json"
     # Below this confidence the report goes to the triage desk for a human.
     min_confidence: float = 0.55
 
