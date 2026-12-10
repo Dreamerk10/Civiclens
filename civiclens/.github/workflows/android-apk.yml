@@ -13,10 +13,8 @@ jobs:
 
       - name: Show repo layout
         run: |
-          echo "--- top level ---"; ls -la
-          echo "--- package.json files ---"
+          ls -la
           find . -name package.json -not -path "*/node_modules/*" | head
-          echo "--- gradlew files ---"
           find . -name gradlew | head
 
       - name: Find the app folder
@@ -59,4 +57,3 @@ jobs:
         with:
           name: CivicLens-apk
           path: "**/app-debug.apk"
-          
