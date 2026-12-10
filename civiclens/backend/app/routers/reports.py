@@ -1,0 +1,305 @@
+from __future__ import annotations
+
+import io
+import secrets
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from PIL import Image, UnidentifiedImageError
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
+
+from ..config import get_settings
+from ..database import get_db
+from ..deps import get_current_user, require_staff
+from ..models import (
+    Category,
+    Priority,
+    Report,
+    ReportEvent,
+    Role,
+    Status,
+    Upvote,
+    User,
+)
+from ..schemas import (
+    CategoryOut,
+    ClassifyOut,
+    PredictionItem,
+    ReassignIn,
+    ReportDetail,
+    ReportList,
+    StatusUpdateIn,
+)
+from ..services import escalation
+from ..services.classifier import classifier
+from ..services.routing import route
+from ..services.serializers import to_brief, to_detail
+
+router = APIRouter(prefix="/api", tags=["reports"])
+settings = get_settings()
+
+
+# ---------- helpers ----------
+async def _read_image(file: UploadFile) -> bytes:
+    data = await file.read()
+    if len(data) > settings.max_upload_mb * 1024 * 1024:
+        raise HTTPException(413, f"Image larger than {settings.max_upload_mb} MB")
+    try:
+        Image.open(io.BytesIO(data)).verify()
+    except (UnidentifiedImageError, OSError):
+        raise HTTPException(422, "File is not a valid image") from None
+    return data
+
+
+def _save_jpeg(data: bytes) -> str:
+    """Re-encode as JPEG (strips EXIF/GPS metadata) with a random filename."""
+    img = Image.open(io.BytesIO(data)).convert("RGB")
+    img.thumbnail((1600, 1600))
+    name = f"{secrets.token_hex(12)}.jpg"
+    settings.upload_dir.mkdir(parents=True, exist_ok=True)
+    img.save(settings.upload_dir / name, "JPEG", quality=84)
+    return name
+
+
+def _category_keys(db: Session) -> list[str]:
+    return list(db.scalars(select(Category.key).order_by(Category.id)))
+
+
+def _get_report(db: Session, report_id: int) -> Report:
+    r = db.get(Report, report_id)
+    if r is None:
+        raise HTTPException(404, "Report not found")
+    return r
+
+
+# ---------- AI classification ----------
+@router.post("/classify", response_model=ClassifyOut)
+async def classify(
+    image: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    data = await _read_image(image)
+    result = classifier.predict(data, _category_keys(db))
+    decision = route(db, result)
+    cats = {c.key: c for c in db.scalars(select(Category))}
+
+    def item(p):
+        return PredictionItem(key=p.key, label=cats[p.key].label, confidence=round(p.confidence, 4))
+
+    preds = [item(p) for p in result.predictions if p.key in cats]
+    if not result.model_ready:
+        msg = "AI model is not trained yet — pick the category yourself and a human will triage it."
+    elif decision.needs_triage:
+        msg = "The model isn't confident enough, so this will go to the Citizen Services Desk for routing."
+    else:
+        msg = f"Routed to {decision.department.name}."
+    return ClassifyOut(
+        top=preds[0],
+        alternatives=preds[1:4],
+        department=decision.department,
+        needs_triage=decision.needs_triage,
+        model_name=result.model_name,
+        model_ready=result.model_ready,
+        message=msg,
+    )
+
+
+@router.get("/categories", response_model=list[CategoryOut])
+def categories(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    return db.scalars(select(Category).order_by(Category.id)).all()
+
+
+# ---------- create ----------
+@router.post("/reports", response_model=ReportDetail, status_code=201)
+async def create_report(
+    image: UploadFile = File(...),
+    category_key: str | None = Form(None, description="Citizen-confirmed category; defaults to AI top pick"),
+    description: str = Form("", max_length=1000),
+    address: str = Form("", max_length=255),
+    latitude: float | None = Form(None, ge=-90, le=90),
+    longitude: float | None = Form(None, ge=-180, le=180),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    data = await _read_image(image)
+    result = classifier.predict(data, _category_keys(db))
+    decision = route(db, result)
+    ai_label = result.predictions[0].key if (result.predictions and result.model_ready) else "none"
+
+    category, department, needs_triage, overrode = (
+        decision.category,
+        decision.department,
+        decision.needs_triage,
+        False,
+    )
+    if category_key and category_key != decision.category.key:
+        chosen = db.scalar(select(Category).where(Category.key == category_key))
+        if chosen is None:
+            raise HTTPException(422, "Unknown category")
+        category, overrode = chosen, True
+        # A human-confirmed category is trusted, so it goes straight to that department.
+        department, needs_triage = chosen.department, chosen.key == "other"
+    elif category_key and decision.needs_triage and category_key != "other":
+        # Citizen confirmed the (low-confidence) AI guess explicitly.
+        department, needs_triage = category.department, False
+
+    now = datetime.now(timezone.utc)
+    seq = (db.scalar(select(func.count()).select_from(Report)) or 0) + 1001
+    report = Report(
+        reference=f"CL-{now:%y%m%d}-{seq}",
+        reporter_id=user.id,
+        category_id=category.id,
+        department_id=department.id,
+        title=category.label,
+        description=description.strip(),
+        image_path=_save_jpeg(data),
+        latitude=latitude,
+        longitude=longitude,
+        address=address.strip(),
+        status=Status.submitted,
+        priority=category.default_priority,
+        ai_label=ai_label,
+        ai_confidence=decision.confidence,
+        ai_model=result.model_name,
+        user_overrode_ai=overrode,
+        needs_triage=needs_triage,
+        due_at=now + timedelta(hours=department.sla_hours),
+    )
+    db.add(report)
+    db.flush()
+    db.add(ReportEvent(report_id=report.id, kind="created", actor=user.name, message="Report submitted"))
+    if result.model_ready:
+        how = f"AI classified as {category.label} ({decision.confidence:.0%})" if not overrode else (
+            f"Citizen changed category to {category.label} (AI suggested {ai_label})"
+        )
+    else:
+        how = f"Category set to {category.label} by citizen (AI model not trained yet)"
+    db.add(ReportEvent(report_id=report.id, kind="routed", actor="CivicLens AI", message=f"{how} → routed to {department.name}"))
+    db.commit()
+    db.refresh(report)
+    return to_detail(db, report, user)
+
+
+# ---------- read ----------
+@router.get("/reports", response_model=ReportList)
+def list_reports(
+    scope: str = Query("mine", pattern="^(mine|all|department)$"),
+    status_: Status | None = Query(None, alias="status"),
+    category: str | None = None,
+    q: str | None = Query(None, max_length=80),
+    overdue: bool = False,
+    open_only: bool = Query(False, alias="open"),
+    needs_triage: bool = False,
+    limit: int = Query(30, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    stmt = select(Report)
+    if scope == "mine":
+        stmt = stmt.where(Report.reporter_id == user.id)
+    elif scope == "department":
+        if user.role == Role.citizen:
+            raise HTTPException(403, "Officials only")
+        if user.role == Role.officer and user.department_id:
+            stmt = stmt.where(Report.department_id == user.department_id)
+    if status_:
+        stmt = stmt.where(Report.status == status_)
+    if category:
+        stmt = stmt.join(Category, Category.id == Report.category_id).where(Category.key == category)
+    if q:
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(or_(Report.title.ilike(like), Report.address.ilike(like), Report.reference.ilike(like)))
+    if open_only:
+        stmt = stmt.where(Report.status.notin_(escalation.CLOSED))
+    if needs_triage:
+        stmt = stmt.where(Report.needs_triage.is_(True), Report.status.notin_(escalation.CLOSED))
+    if overdue:
+        stmt = stmt.where(Report.status.notin_(escalation.CLOSED), Report.due_at < datetime.now(timezone.utc))
+    total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+    rows = db.scalars(stmt.order_by(Report.created_at.desc()).limit(limit).offset(offset)).all()
+    return ReportList(items=[to_brief(db, r, user) for r in rows], total=total)
+
+
+@router.get("/reports/{report_id}", response_model=ReportDetail)
+def get_report(report_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return to_detail(db, _get_report(db, report_id), user)
+
+
+# ---------- actions ----------
+@router.post("/reports/{report_id}/upvote", response_model=ReportDetail)
+def toggle_upvote(report_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    r = _get_report(db, report_id)
+    existing = db.scalar(select(Upvote).where(Upvote.report_id == r.id, Upvote.user_id == user.id))
+    if existing:
+        db.delete(existing)
+    else:
+        db.add(Upvote(report_id=r.id, user_id=user.id))
+    db.commit()
+    db.refresh(r)
+    return to_detail(db, r, user)
+
+
+@router.post("/reports/{report_id}/escalate", response_model=ReportDetail)
+def manual_escalate(report_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    r = _get_report(db, report_id)
+    if r.reporter_id != user.id and user.role == Role.citizen:
+        raise HTTPException(403, "Only the reporter or an official can escalate this report")
+    if r.status in escalation.CLOSED:
+        raise HTTPException(409, "This report is already closed")
+    cooldown = timedelta(minutes=settings.manual_escalation_cooldown_minutes)
+    last = r.last_manual_escalation_at
+    if last and datetime.now(timezone.utc) - escalation.as_utc(last) < cooldown:
+        raise HTTPException(429, f"You can escalate again in {settings.manual_escalation_cooldown_minutes} minutes")
+    if not escalation.escalate(db, r, actor=user.name, reason="escalated on request"):
+        raise HTTPException(409, "Already at the highest escalation level")
+    r.last_manual_escalation_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(r)
+    return to_detail(db, r, user)
+
+
+# ---------- staff ----------
+def _check_scope(user: User, r: Report) -> None:
+    if user.role == Role.officer and user.department_id != r.department_id:
+        raise HTTPException(403, "This report belongs to another department")
+
+
+@router.patch("/reports/{report_id}/status", response_model=ReportDetail)
+def update_status(
+    report_id: int, body: StatusUpdateIn, db: Session = Depends(get_db), user: User = Depends(require_staff)
+):
+    r = _get_report(db, report_id)
+    _check_scope(user, r)
+    r.status = body.status
+    r.resolved_at = datetime.now(timezone.utc) if body.status == Status.resolved else None
+    label = body.status.value.replace("_", " ")
+    msg = f"Status changed to {label}" + (f" — {body.note.strip()}" if body.note.strip() else "")
+    db.add(ReportEvent(report_id=r.id, kind="status", actor=f"{user.name}", message=msg))
+    db.commit()
+    db.refresh(r)
+    return to_detail(db, r, user)
+
+
+@router.patch("/reports/{report_id}/reassign", response_model=ReportDetail)
+def reassign(
+    report_id: int, body: ReassignIn, db: Session = Depends(get_db), user: User = Depends(require_staff)
+):
+    """Triage desk / admin re-routes a report; this is how human corrections are captured."""
+    r = _get_report(db, report_id)
+    if user.role == Role.officer and user.department.code != "TRIAGE" and user.department_id != r.department_id:
+        raise HTTPException(403, "This report belongs to another department")
+    cat = db.scalar(select(Category).where(Category.key == body.category_key))
+    if cat is None:
+        raise HTTPException(422, "Unknown category")
+    r.category_id, r.department_id, r.needs_triage = cat.id, cat.department_id, cat.key == "other"
+    r.priority = cat.default_priority
+    r.title = cat.label
+    r.due_at = datetime.now(timezone.utc) + timedelta(hours=cat.department.sla_hours)
+    r.escalation_level = 0
+    db.add(ReportEvent(report_id=r.id, kind="routed", actor=user.name, message=f"Re-routed to {cat.department.name} as {cat.label}"))
+    db.commit()
+    db.refresh(r)
+    return to_detail(db, r, user)

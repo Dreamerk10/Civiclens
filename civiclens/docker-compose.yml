@@ -1,0 +1,29 @@
+# PostgreSQL + API. Run:  docker compose up --build
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: civiclens
+      POSTGRES_PASSWORD: civiclens
+      POSTGRES_DB: civiclens
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U civiclens"]
+      interval: 5s
+      retries: 10
+  api:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg://civiclens:civiclens@db:5432/civiclens
+      SECRET_KEY: ${SECRET_KEY:-change-me-to-a-long-random-string}
+      MODEL_PATH: /ml/artifacts/model.pt
+      LABELS_PATH: /ml/artifacts/labels.json
+    volumes:
+      - ./ml/artifacts:/ml/artifacts:ro
+      - uploads:/app/uploads
+    ports: ["8000:8000"]
+    depends_on:
+      db: { condition: service_healthy }
+volumes:
+  pgdata:
+  uploads:

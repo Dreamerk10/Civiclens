@@ -1,0 +1,12 @@
+node_modules/
+dist/
+__pycache__/
+*.pyc
+.env
+backend/*.db
+backend/uploads/
+ml/data/
+ml/artifacts/
+frontend/android/app/build/
+frontend/android/.gradle/
+frontend/android/build/

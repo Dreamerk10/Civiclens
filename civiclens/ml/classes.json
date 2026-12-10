@@ -1,0 +1,12 @@
+{
+  "labels": ["pothole", "garbage", "water_leak", "streetlight", "fallen_tree", "graffiti", "other"],
+  "notes": {
+    "pothole": "Potholes, cracked/caved-in road surface, broken footpath",
+    "garbage": "Overflowing bins, garbage heaps, illegal dumping",
+    "water_leak": "Burst/leaking pipes, sewage overflow, waterlogging from broken drains",
+    "streetlight": "Broken, hanging or dark streetlights, exposed public wiring",
+    "fallen_tree": "Fallen trees or large branches blocking road/footpath",
+    "graffiti": "Graffiti, defaced walls and public property",
+    "other": "Photos that are none of the above (people, indoor, selfies, clean streets). Needed so the model can say 'not a civic issue'."
+  }
+}
