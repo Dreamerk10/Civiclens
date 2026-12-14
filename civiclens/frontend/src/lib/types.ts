@@ -7,6 +7,7 @@ export interface Department {
   code: string;
   name: string;
   description: string;
+  email?: string;
   sla_hours: number;
 }
 
@@ -66,6 +67,9 @@ export interface ReportBrief {
   is_overdue: boolean;
   upvote_count: number;
   has_upvoted: boolean;
+  solved_count: number;
+  not_solved_count: number;
+  my_review: boolean | null;
   needs_triage: boolean;
   created_at: string;
 }
@@ -108,4 +112,16 @@ export interface Health {
   status: string;
   model_ready: boolean;
   labels: string[];
+}
+
+export interface EmailAuthorityResult {
+  to_name: string;
+  to_email: string;
+  from_name: string;
+  from_email: string;
+  subject: string;
+  body: string;
+  mailto_url: string;
+  sent_via_smtp: boolean;
+  report: ReportDetail;
 }

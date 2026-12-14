@@ -11,7 +11,7 @@ import { ConfidenceRing } from "@/components/ConfidenceRing";
 import { EmptyState } from "@/components/States";
 import { api } from "@/lib/api";
 import { useAsync } from "@/lib/hooks";
-import { getPosition, pickPhoto, type Coords } from "@/lib/native";
+import { getPositionDetailed, haversineMeters, pickPhoto, reverseGeocode, watchPosition, type Coords } from "@/lib/native";
 import { categoryIcon, categoryTint, cn } from "@/lib/utils";
 import type { ClassifyResult, ReportDetail } from "@/lib/types";
 
@@ -97,20 +97,80 @@ export function ReportPage() {
   const [description, setDescription] = useState("");
   const [address, setAddress] = useState("");
   const [coords, setCoords] = useState<Coords | null>(null);
-  const [locState, setLocState] = useState<"idle" | "loading" | "ok" | "denied">("idle");
+  const [locState, setLocState] = useState<"idle" | "loading" | "ok" | "denied" | "disabled" | "unavailable">("idle");
+  const [geocoding, setGeocoding] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [created, setCreated] = useState<ReportDetail | null>(null);
   const [phase, setPhase] = useState(0);
   const urlRef = useRef<string | null>(null);
 
-  useEffect(() => () => { if (urlRef.current) URL.revokeObjectURL(urlRef.current); }, []);
+  const stopWatchRef = useRef<(() => void) | null>(null);
+  const addressTouchedRef = useRef(false);
+  const lastGeoRef = useRef<Coords | null>(null);
+  const coordsRef = useRef<Coords | null>(null);
+  coordsRef.current = coords;
+
+  const stopWatching = useCallback(() => {
+    stopWatchRef.current?.();
+    stopWatchRef.current = null;
+  }, []);
+
+  useEffect(() => () => {
+    if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+    stopWatching();
+  }, [stopWatching]);
+
+  // Stop live GPS tracking once the report is submitted.
+  useEffect(() => {
+    if (step === "done") stopWatching();
+  }, [step, stopWatching]);
+
+  const maybeGeocode = useCallback(async (pos: Coords) => {
+    if (addressTouchedRef.current) return;
+    const prev = lastGeoRef.current;
+    const movedEnough = !prev || haversineMeters(prev, pos) >= 30;
+    const muchMoreAccurate =
+      prev?.accuracy != null && pos.accuracy != null && prev.accuracy > 80 && pos.accuracy <= 30;
+    if (!movedEnough && !muchMoreAccurate) return;
+    lastGeoRef.current = pos;
+    setGeocoding(true);
+    try {
+      const place = await reverseGeocode(pos.latitude, pos.longitude);
+      if (place && !addressTouchedRef.current) setAddress(place);
+    } finally {
+      setGeocoding(false);
+    }
+  }, []);
 
   const locate = useCallback(async () => {
     setLocState("loading");
-    const pos = await getPosition();
-    setCoords(pos);
-    setLocState(pos ? "ok" : "denied");
-  }, []);
+    const res = await getPositionDetailed();
+    if (res.coords) {
+      const pos = res.coords;
+      setCoords(pos);
+      setLocState("ok");
+      void maybeGeocode(pos);
+      stopWatching();
+      stopWatchRef.current = watchPosition((live) => {
+        const cur = coordsRef.current;
+        // Ignore sudden coarse cell-tower jumps when we already have a sharp GPS fix.
+        if (cur?.accuracy != null && cur.accuracy <= 25 && live.accuracy != null && live.accuracy > Math.max(cur.accuracy * 3, 60)) {
+          return;
+        }
+        setCoords(live);
+        setLocState("ok");
+        void maybeGeocode(live);
+      });
+    } else {
+      setCoords(null);
+      setLocState(res.reason);
+    }
+  }, [maybeGeocode, stopWatching]);
+
+  // Request location permission & resolve place name automatically when opening the report flow.
+  useEffect(() => {
+    void locate();
+  }, [locate]);
 
   // Cycle the analysis captions while the request is in flight.
   useEffect(() => {
@@ -134,7 +194,7 @@ export function ReportPage() {
     setFile(picked);
     setPreview(urlRef.current);
     setStep("analyzing");
-    void locate();
+    if (locState !== "ok") void locate();
     try {
       const [res] = await Promise.all([api.classify(picked), wait(1900)]);
       setResult(res);
@@ -170,6 +230,9 @@ export function ReportPage() {
   }
 
   function reset() {
+    stopWatching();
+    addressTouchedRef.current = false;
+    lastGeoRef.current = null;
     setStep("capture");
     setFile(null);
     setPreview(null);
@@ -177,6 +240,8 @@ export function ReportPage() {
     setChosen(null);
     setDescription("");
     setAddress("");
+    setCoords(null);
+    setLocState("idle");
     setCreated(null);
   }
 
@@ -396,18 +461,36 @@ export function ReportPage() {
             <div>
               <div className="mb-2 flex items-center justify-between">
                 <Label className="mb-0">Location</Label>
-                <button onClick={locate} className="flex items-center gap-1 text-xs font-semibold underline-offset-4 hover:underline">
-                  <LocateFixed className="size-3.5" /> {locState === "ok" ? "Refresh" : "Use my location"}
+                <button onClick={locate} className="flex items-center gap-1 text-xs font-semibold text-primary underline-offset-4 hover:underline">
+                  <LocateFixed className="size-3.5" />
+                  {locState === "ok" ? "Refresh" : locState === "denied" || locState === "disabled" ? "Enable location" : "Use my location"}
                 </button>
               </div>
-              <div className={cn("mb-2.5 flex items-center gap-2 rounded-2xl px-4 py-3 font-mono text-[12px]", locState === "ok" ? "bg-success-soft text-success" : "bg-muted text-muted-foreground")}>
-                {locState === "loading" ? <Loader2 className="size-4 animate-spin" /> : <MapPin className="size-4" />}
-                {locState === "loading" && "Finding your location…"}
-                {locState === "ok" && coords && `GPS attached · ${coords.latitude.toFixed(4)}, ${coords.longitude.toFixed(4)}`}
-                {locState === "denied" && "Location unavailable — add a landmark below"}
+              <div className={cn("mb-2.5 flex items-center gap-2 rounded-2xl px-4 py-3 font-mono text-[12px]", locState === "ok" ? "bg-success-soft text-success" : locState === "denied" || locState === "disabled" ? "bg-warning-soft text-warning" : "bg-muted text-muted-foreground")}>
+                {locState === "loading" ? <Loader2 className="size-4 shrink-0 animate-spin" /> : <MapPin className="size-4 shrink-0" />}
+                {locState === "loading" && "Requesting location permission…"}
+                {locState === "ok" && coords && (
+                  <span>
+                    Live GPS · {coords.latitude.toFixed(4)}, {coords.longitude.toFixed(4)}
+                    {coords.accuracy != null ? ` (±${Math.round(coords.accuracy)}m)` : ""}
+                    {geocoding ? " · Looking up place name…" : ""}
+                  </span>
+                )}
+                {locState === "denied" && "Location permission blocked — allow access & tap Enable location"}
+                {locState === "disabled" && "Device location is off — turn on GPS/Location & tap Enable location"}
+                {locState === "unavailable" && "Location unavailable — tap Retry or enter landmark below"}
                 {locState === "idle" && "Location not attached"}
               </div>
-              <Input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Landmark or street (e.g. MG Road, near the park)" maxLength={255} aria-label="Landmark or street" />
+              <Input
+                value={address}
+                onChange={(e) => {
+                  addressTouchedRef.current = e.target.value.trim().length > 0;
+                  setAddress(e.target.value);
+                }}
+                placeholder={geocoding ? "Resolving location name…" : "Landmark or street (auto-filled from GPS)"}
+                maxLength={255}
+                aria-label="Landmark or street"
+              />
             </div>
 
             <div>

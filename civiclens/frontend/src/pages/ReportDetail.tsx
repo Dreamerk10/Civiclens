@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { motion } from "framer-motion";
-import { ArrowUpRight, Bot, Building2, CalendarClock, ChevronLeft, ExternalLink, Flag, MapPin, Shuffle, ThumbsUp, User as UserIcon } from "lucide-react";
+import { ArrowUpRight, Bot, Building2, CalendarClock, CheckCircle2, ChevronLeft, ExternalLink, Flag, Mail, MapPin, Shuffle, ThumbsUp, User as UserIcon, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { EscalationLadder } from "@/components/EscalationLadder";
 import { EscalatedBadge, OverdueBadge, PriorityBadge, StatusBadge } from "@/components/badges";
@@ -46,6 +46,37 @@ export function ReportDetailPage() {
   const [rerouteOpen, setRerouteOpen] = useState(false);
   const [rerouteKey, setRerouteKey] = useState("");
   const cats = useAsync(() => (staff ? api.categories() : Promise.resolve([])), [staff]);
+
+  // Real-time polling so community verification counts & status updates appear live.
+  useEffect(() => {
+    const reportId = Number(id);
+    if (!reportId) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        api.report(reportId).then(setData).catch(() => {});
+      }
+    }, 8000);
+    return () => clearInterval(timer);
+  }, [id, setData]);
+
+  async function notifyAuthority() {
+    if (!r) return;
+    setBusy("notify");
+    try {
+      const res = await api.emailAuthority(r.id);
+      setData(res.report);
+      if (res.sent_via_smtp) {
+        toast.success(`Email sent to ${res.to_name} (${res.to_email})`);
+      } else {
+        toast.success(`Opening email to ${res.to_name} (${res.to_email})`);
+        window.location.href = res.mailto_url;
+      }
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
 
   async function act(key: string, fn: () => Promise<ReportDetail>, success: string) {
     setBusy(key);
@@ -184,6 +215,65 @@ export function ReportDetailPage() {
               {!closed && !r.can_escalate && r.escalation_level >= 3 && <p className="mt-4 text-center text-xs text-muted-foreground">Already with the highest authority.</p>}
             </CardContent>
           </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                Community verification
+                <span className="ml-auto inline-flex items-center gap-1.5 rounded-full bg-success-soft px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-success">
+                  <span className="size-1.5 animate-pulse rounded-full bg-success" /> Live
+                </span>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="flex items-center justify-between text-xs font-semibold">
+                <span className="text-success">{r.solved_count} {r.solved_count === 1 ? "user says" : "users say"} Solved</span>
+                <span className="text-muted-foreground">{r.not_solved_count} {r.not_solved_count === 1 ? "says" : "say"} Not solved</span>
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                <div
+                  className="h-full rounded-full bg-success transition-all duration-500"
+                  style={{ width: `${r.solved_count + r.not_solved_count > 0 ? Math.round((r.solved_count / (r.solved_count + r.not_solved_count)) * 100) : 0}%` }}
+                />
+              </div>
+              <p className="text-xs text-muted-foreground">Has this problem actually been fixed on the ground?</p>
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  size="sm"
+                  variant={r.my_review === true ? "default" : "outline"}
+                  loading={busy === "rev-yes"}
+                  onClick={() => act("rev-yes", () => api.reviewReport(r.id, true), "Marked as solved")}
+                >
+                  <CheckCircle2 /> Yes, solved
+                </Button>
+                <Button
+                  size="sm"
+                  variant={r.my_review === false ? "warning" : "outline"}
+                  loading={busy === "rev-no"}
+                  onClick={() => act("rev-no", () => api.reviewReport(r.id, false), "Marked as not solved")}
+                >
+                  <XCircle /> Not solved
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          {(staff || user?.name === r.reporter_name) && (
+            <Card>
+              <CardHeader><CardTitle className="flex items-center gap-2"><Mail className="size-4 text-primary" /> Notify authority</CardTitle></CardHeader>
+              <CardContent className="space-y-3 text-sm">
+                <div className="space-y-1.5 rounded-2xl bg-muted/70 p-3.5 text-xs">
+                  <p><span className="font-semibold text-muted-foreground">To:</span> {r.department.name} ({r.department.email || `${r.department.code.toLowerCase()}@city.example`})</p>
+                  <p><span className="font-semibold text-muted-foreground">From:</span> {user?.name} ({user?.email})</p>
+                  <p><span className="font-semibold text-muted-foreground">Concern:</span> {r.title}{r.description ? ` — ${r.description}` : ""}</p>
+                  <p><span className="font-semibold text-muted-foreground">Location:</span> {r.address || (r.latitude != null && r.longitude != null ? `${r.latitude.toFixed(4)}, ${r.longitude.toFixed(4)}` : "Not provided")}</p>
+                </div>
+                <Button className="w-full" loading={busy === "notify"} onClick={notifyAuthority}>
+                  <Mail /> Email authority in 1 click
+                </Button>
+              </CardContent>
+            </Card>
+          )}
 
           <Card>
             <CardHeader><CardTitle>Timeline</CardTitle></CardHeader>

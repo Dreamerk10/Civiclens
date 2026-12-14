@@ -3,6 +3,7 @@ import type {
   ClassifyResult,
   Dashboard,
   Department,
+  EmailAuthorityResult,
   Health,
   ReportDetail,
   ReportList,
@@ -199,9 +200,13 @@ export const api = {
   },
   report: (id: number) => requestCached<ReportDetail>(`/api/reports/${id}`),
   upvote: (id: number) => request<ReportDetail>(`/api/reports/${id}/upvote`, { method: "POST" }),
+  reviewReport: (id: number, is_solved: boolean, comment = "") =>
+    request<ReportDetail>(`/api/reports/${id}/review`, { method: "POST", body: json({ is_solved, comment }) }),
   escalate: (id: number) => request<ReportDetail>(`/api/reports/${id}/escalate`, { method: "POST" }),
   setStatus: (id: number, status: Status, note = "") =>
     request<ReportDetail>(`/api/reports/${id}/status`, { method: "PATCH", body: json({ status, note }) }),
   reassign: (id: number, category_key: string) =>
     request<ReportDetail>(`/api/reports/${id}/reassign`, { method: "PATCH", body: json({ category_key }) }),
+  emailAuthority: (id: number, note = "") =>
+    request<EmailAuthorityResult>(`/api/reports/${id}/notify`, { method: "POST", body: json({ note }) }),
 };

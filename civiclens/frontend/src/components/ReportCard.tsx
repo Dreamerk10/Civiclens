@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
-import { ChevronRight, MapPin, ThumbsUp } from "lucide-react";
+import { CheckCircle2, ChevronRight, MapPin, ThumbsUp } from "lucide-react";
 import { EscalatedBadge, OverdueBadge, StatusBadge } from "./badges";
 import { categoryIcon, categoryTint, cn, dueLabel, timeAgo } from "@/lib/utils";
 import { imageUrl } from "@/lib/api";
@@ -46,6 +46,11 @@ export function ReportCard({ report, index = 0 }: { report: ReportBrief; index?:
             <StatusBadge status={report.status} />
             {report.is_overdue && <OverdueBadge />}
             {!report.is_overdue && report.escalation_level > 0 && !closed && <EscalatedBadge title={`L${report.escalation_level}`} />}
+            {report.solved_count > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-success-soft px-2 py-0.5 font-mono text-[10.5px] font-semibold text-success">
+                <CheckCircle2 className="size-3" /> {report.solved_count} solved
+              </span>
+            )}
             <span className="ml-auto flex items-center gap-1 font-mono text-[11px] text-muted-foreground">
               <ThumbsUp className={cn("size-3", report.has_upvoted && "fill-signal text-signal")} />
               {report.upvote_count}
