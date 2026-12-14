@@ -3,7 +3,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..models import ESCALATION_LADDER, Report, Role, Status, Upvote, User
+from ..models import ESCALATION_LADDER, Report, ResolutionReview, Role, Status, Upvote, User
 from ..schemas import ReportBrief, ReportDetail
 from .escalation import CLOSED, is_overdue
 
@@ -16,6 +16,13 @@ def _brief_fields(db: Session, r: Report, user: User) -> dict:
     voted = (
         db.scalar(select(Upvote.id).where(Upvote.report_id == r.id, Upvote.user_id == user.id)) is not None
     )
+    my_rev = db.scalar(
+        select(ResolutionReview.is_solved).where(
+            ResolutionReview.report_id == r.id, ResolutionReview.user_id == user.id
+        )
+    )
+    solved_count = sum(1 for rev in r.reviews if rev.is_solved)
+    not_solved_count = len(r.reviews) - solved_count
     return dict(
         id=r.id,
         reference=r.reference,
@@ -32,6 +39,9 @@ def _brief_fields(db: Session, r: Report, user: User) -> dict:
         is_overdue=is_overdue(r),
         upvote_count=len(r.upvotes),
         has_upvoted=voted,
+        solved_count=solved_count,
+        not_solved_count=not_solved_count,
+        my_review=my_rev,
         needs_triage=r.needs_triage,
         created_at=r.created_at,
     )

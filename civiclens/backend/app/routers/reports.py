@@ -13,10 +13,12 @@ from ..config import get_settings
 from ..database import get_db
 from ..deps import get_current_user, require_staff
 from ..models import (
+    ESCALATION_LADDER,
     Category,
     Priority,
     Report,
     ReportEvent,
+    ResolutionReview,
     Role,
     Status,
     Upvote,
@@ -25,13 +27,16 @@ from ..models import (
 from ..schemas import (
     CategoryOut,
     ClassifyOut,
+    EmailAuthorityIn,
+    EmailAuthorityOut,
     PredictionItem,
     ReassignIn,
     ReportDetail,
     ReportList,
+    ResolutionReviewIn,
     StatusUpdateIn,
 )
-from ..services import escalation
+from ..services import escalation, notifications
 from ..services.classifier import classifier
 from ..services.routing import route
 from ..services.serializers import to_brief, to_detail
@@ -179,6 +184,18 @@ async def create_report(
     db.add(ReportEvent(report_id=report.id, kind="routed", actor="CivicLens AI", message=f"{how} → routed to {department.name}"))
     db.commit()
     db.refresh(report)
+    notifications.notify_report_created(
+        reporter_email=user.email,
+        dept_email=department.email,
+        reference=report.reference,
+        title=report.title,
+        dept_name=department.name,
+        priority=report.priority.value,
+        address=report.address,
+        latitude=report.latitude,
+        longitude=report.longitude,
+        due_at=report.due_at,
+    )
     return to_detail(db, report, user)
 
 
@@ -242,6 +259,45 @@ def toggle_upvote(report_id: int, db: Session = Depends(get_db), user: User = De
     return to_detail(db, r, user)
 
 
+@router.post("/reports/{report_id}/review", response_model=ReportDetail)
+def submit_resolution_review(
+    report_id: int,
+    body: ResolutionReviewIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Citizen real-time review: confirm whether the problem is actually solved or still unresolved."""
+    r = _get_report(db, report_id)
+    existing = db.scalar(
+        select(ResolutionReview).where(ResolutionReview.report_id == r.id, ResolutionReview.user_id == user.id)
+    )
+    if existing:
+        existing.is_solved = body.is_solved
+        existing.comment = body.comment.strip()
+    else:
+        db.add(
+            ResolutionReview(
+                report_id=r.id,
+                user_id=user.id,
+                is_solved=body.is_solved,
+                comment=body.comment.strip(),
+            )
+        )
+    verdict = "Solved" if body.is_solved else "Not solved yet"
+    note = f" — {body.comment.strip()}" if body.comment.strip() else ""
+    db.add(
+        ReportEvent(
+            report_id=r.id,
+            kind="note",
+            actor=user.name,
+            message=f"User verification: {verdict}{note}",
+        )
+    )
+    db.commit()
+    db.refresh(r)
+    return to_detail(db, r, user)
+
+
 @router.post("/reports/{report_id}/escalate", response_model=ReportDetail)
 def manual_escalate(report_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     r = _get_report(db, report_id)
@@ -259,6 +315,59 @@ def manual_escalate(report_id: int, db: Session = Depends(get_db), user: User = 
     db.commit()
     db.refresh(r)
     return to_detail(db, r, user)
+
+
+@router.post("/reports/{report_id}/notify", response_model=EmailAuthorityOut)
+def email_authority(
+    report_id: int,
+    body: EmailAuthorityIn | None = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """One-click email to the responsible authority with accurate concern & location details."""
+    r = _get_report(db, report_id)
+    if r.reporter_id != user.id and user.role == Role.citizen:
+        raise HTTPException(403, "Only the reporter or an official can notify authorities")
+    to_email = r.department.email or f"{r.department.code.lower()}@city.example"
+    to_name = r.department.name
+    note = body.note.strip() if body and body.note else ""
+    subject, text_body, mailto_url, sent_via_smtp = notifications.build_authority_concern_email(
+        to_email=to_email,
+        to_name=to_name,
+        from_name=user.name,
+        from_email=user.email,
+        reference=r.reference,
+        title=r.title,
+        description=r.description,
+        priority=r.priority.value,
+        status_label=r.status.value.replace("_", " "),
+        escalation_title=ESCALATION_LADDER[r.escalation_level],
+        address=r.address,
+        latitude=r.latitude,
+        longitude=r.longitude,
+        note=note,
+    )
+    db.add(
+        ReportEvent(
+            report_id=r.id,
+            kind="note",
+            actor=user.name,
+            message=f"Emailed {to_name} ({to_email})" + (f" — {note}" if note else ""),
+        )
+    )
+    db.commit()
+    db.refresh(r)
+    return EmailAuthorityOut(
+        to_name=to_name,
+        to_email=to_email,
+        from_name=user.name,
+        from_email=user.email,
+        subject=subject,
+        body=text_body,
+        mailto_url=mailto_url,
+        sent_via_smtp=sent_via_smtp,
+        report=to_detail(db, r, user),
+    )
 
 
 # ---------- staff ----------
@@ -280,6 +389,14 @@ def update_status(
     db.add(ReportEvent(report_id=r.id, kind="status", actor=f"{user.name}", message=msg))
     db.commit()
     db.refresh(r)
+    notifications.notify_status_changed(
+        reporter_email=getattr(r.reporter, "email", ""),
+        reference=r.reference,
+        title=r.title,
+        status_label=label,
+        actor=user.name,
+        note=body.note.strip(),
+    )
     return to_detail(db, r, user)
 
 
@@ -302,4 +419,13 @@ def reassign(
     db.add(ReportEvent(report_id=r.id, kind="routed", actor=user.name, message=f"Re-routed to {cat.department.name} as {cat.label}"))
     db.commit()
     db.refresh(r)
+    notifications.notify_reassigned(
+        reporter_email=getattr(r.reporter, "email", ""),
+        dept_email=cat.department.email,
+        reference=r.reference,
+        title=r.title,
+        dept_name=cat.department.name,
+        actor=user.name,
+        due_at=r.due_at,
+    )
     return to_detail(db, r, user)

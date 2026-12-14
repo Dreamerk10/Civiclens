@@ -26,6 +26,7 @@ class DepartmentOut(ORM):
     code: str
     name: str
     description: str
+    email: str = ""
     sla_hours: int
 
 
@@ -93,6 +94,9 @@ class ReportBrief(ORM):
     is_overdue: bool
     upvote_count: int
     has_upvoted: bool
+    solved_count: int = 0
+    not_solved_count: int = 0
+    my_review: bool | None = None
     needs_triage: bool
     created_at: datetime
 
@@ -123,6 +127,27 @@ class StatusUpdateIn(BaseModel):
 
 class ReassignIn(BaseModel):
     category_key: str
+
+
+class EmailAuthorityIn(BaseModel):
+    note: str = Field(default="", max_length=400)
+
+
+class ResolutionReviewIn(BaseModel):
+    is_solved: bool
+    comment: str = Field(default="", max_length=255)
+
+
+class EmailAuthorityOut(BaseModel):
+    to_name: str
+    to_email: str
+    from_name: str
+    from_email: str
+    subject: str
+    body: str
+    mailto_url: str
+    sent_via_smtp: bool
+    report: ReportDetail
 
 
 # ---------- dashboard ----------

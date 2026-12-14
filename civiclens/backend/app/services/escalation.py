@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..database import SessionLocal
 from ..models import ESCALATION_LADDER, Report, ReportEvent, Status
+from . import notifications
 
 log = logging.getLogger("civiclens.escalation")
 MAX_LEVEL = len(ESCALATION_LADDER) - 1
@@ -44,6 +45,15 @@ def escalate(db: Session, report: Report, *, actor: str, reason: str) -> bool:
             actor=actor,
             message=f"Escalated to {ESCALATION_LADDER[report.escalation_level]} — {reason}",
         )
+    )
+    notifications.notify_escalated(
+        reporter_email=getattr(report.reporter, "email", ""),
+        dept_email=getattr(report.department, "email", ""),
+        reference=report.reference,
+        title=report.title,
+        level_title=ESCALATION_LADDER[report.escalation_level],
+        reason=reason,
+        due_at=report.due_at,
     )
     return True
 

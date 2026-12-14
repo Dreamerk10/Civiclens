@@ -136,6 +136,7 @@ class Report(Base):
         back_populates="report", order_by="ReportEvent.id", cascade="all, delete-orphan"
     )
     upvotes: Mapped[list[Upvote]] = relationship(cascade="all, delete-orphan")
+    reviews: Mapped[list[ResolutionReview]] = relationship(cascade="all, delete-orphan")
 
 
 class ReportEvent(Base):
@@ -160,3 +161,17 @@ class Upvote(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     report_id: Mapped[int] = mapped_column(ForeignKey("reports.id"), index=True)
+
+
+class ResolutionReview(Base):
+    """Citizen real-time verification of whether an issue is actually solved."""
+
+    __tablename__ = "resolution_reviews"
+    __table_args__ = (UniqueConstraint("user_id", "report_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    report_id: Mapped[int] = mapped_column(ForeignKey("reports.id"), index=True)
+    is_solved: Mapped[bool] = mapped_column(default=True)
+    comment: Mapped[str] = mapped_column(String(255), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

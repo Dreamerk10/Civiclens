@@ -32,6 +32,15 @@ class Settings(BaseSettings):
     cors_origins: str = "*"
     seed_demo_data: bool = True
 
+    # Real-time email notifications (optional; disabled when smtp_host is empty)
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = "noreply@civiclens.app"
+    smtp_tls: bool = True
+    smtp_use_ssl: bool = False
+
 
 @lru_cache
 def get_settings() -> Settings:
