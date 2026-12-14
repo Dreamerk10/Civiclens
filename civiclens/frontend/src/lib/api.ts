@@ -12,8 +12,37 @@ import type {
 
 const TOKEN_KEY = "civiclens.token";
 const SERVER_KEY = "civiclens.server";
+const CACHE_PREFIX = "civiclens.cache.";
 
-/** Server URL priority: user-set (Profile → Server) → build-time VITE_API_URL → same origin (dev proxy). */
+/** Offline copies of reports, saved in localStorage. Deleted on login/logout. */
+function cacheGet<T>(key: string): T | null {
+  try {
+    const raw = localStorage.getItem(CACHE_PREFIX + key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+function cacheSet(key: string, value: unknown) {
+  try {
+    localStorage.setItem(CACHE_PREFIX + key, JSON.stringify(value));
+  } catch {
+    /* storage full or unavailable */
+  }
+}
+
+function cacheClear() {
+  try {
+    Object.keys(localStorage)
+      .filter((k) => k.startsWith(CACHE_PREFIX))
+      .forEach((k) => localStorage.removeItem(k));
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+/** Server URL priority: user-set (Profile -> Server) -> build-time VITE_API_URL -> same origin (dev proxy). */
 export function getServerUrl(): string {
   try {
     const saved = localStorage.getItem(SERVER_KEY);
@@ -38,8 +67,14 @@ export const token = {
       return null;
     }
   },
-  set: (t: string) => localStorage.setItem(TOKEN_KEY, t),
-  clear: () => localStorage.removeItem(TOKEN_KEY),
+  set: (t: string) => {
+    cacheClear();
+    localStorage.setItem(TOKEN_KEY, t);
+  },
+  clear: () => {
+    cacheClear();
+    localStorage.removeItem(TOKEN_KEY);
+  },
 };
 
 export class ApiError extends Error {
@@ -84,6 +119,21 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw new ApiError(msg, res.status);
   }
   return (await res.json()) as T;
+}
+
+/** GET with offline fallback: save the answer; if there is no connection, use the saved one. */
+async function requestCached<T>(path: string, save = true): Promise<T> {
+  try {
+    const data = await request<T>(path);
+    if (save) cacheSet(path, data);
+    return data;
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 0) {
+      const saved = cacheGet<T>(path);
+      if (saved) return saved;
+    }
+    throw e;
+  }
 }
 
 const json = (body: unknown) => JSON.stringify(body);
@@ -144,9 +194,10 @@ export const api = {
     Object.entries(query).forEach(([k, v]) => {
       if (v !== undefined && v !== "" && v !== false) p.set(k, String(v));
     });
-    return request<ReportList>(`/api/reports?${p.toString()}`);
+    // Only the first page without a search word is saved for offline use.
+    return requestCached<ReportList>(`/api/reports?${p.toString()}`, !query.offset && !query.q);
   },
-  report: (id: number) => request<ReportDetail>(`/api/reports/${id}`),
+  report: (id: number) => requestCached<ReportDetail>(`/api/reports/${id}`),
   upvote: (id: number) => request<ReportDetail>(`/api/reports/${id}/upvote`, { method: "POST" }),
   escalate: (id: number) => request<ReportDetail>(`/api/reports/${id}/escalate`, { method: "POST" }),
   setStatus: (id: number, status: Status, note = "") =>
