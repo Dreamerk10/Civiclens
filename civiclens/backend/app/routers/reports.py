@@ -15,6 +15,9 @@ from ..deps import get_current_user, require_staff
 from ..models import (
     ESCALATION_LADDER,
     Category,
+    CleanupDifficulty,
+    LedgerStatus,
+    PointLedger,
     Priority,
     Report,
     ReportEvent,
@@ -27,6 +30,7 @@ from ..models import (
 from ..schemas import (
     CategoryOut,
     ClassifyOut,
+    CleanupCreateResult,
     EmailAuthorityIn,
     EmailAuthorityOut,
     PredictionItem,
@@ -37,9 +41,16 @@ from ..schemas import (
     StatusUpdateIn,
 )
 from ..services import escalation, notifications
+from ..services.anti_gaming import find_duplicate_report, image_hashes, record_flag
 from ..services.classifier import classifier
+from ..services.rewards import (
+    POINTS_REPORT_SUBMIT,
+    award_points,
+    create_cleanup_submission,
+    reverse_ledger_entry,
+)
 from ..services.routing import route
-from ..services.serializers import to_brief, to_detail
+from ..services.serializers import to_brief, to_cleanup_out, to_detail
 
 router = APIRouter(prefix="/api", tags=["reports"])
 settings = get_settings()
@@ -123,12 +134,15 @@ async def create_report(
     category_key: str | None = Form(None, description="Citizen-confirmed category; defaults to AI top pick"),
     description: str = Form("", max_length=1000),
     address: str = Form("", max_length=255),
+    ward: str = Form("", max_length=80),
+    city: str = Form("", max_length=80),
     latitude: float | None = Form(None, ge=-90, le=90),
     longitude: float | None = Form(None, ge=-180, le=180),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
     data = await _read_image(image)
+    img_sha, img_dhash = image_hashes(data)
     result = classifier.predict(data, _category_keys(db))
     decision = route(db, result)
     ai_label = result.predictions[0].key if (result.predictions and result.model_ready) else "none"
@@ -150,6 +164,15 @@ async def create_report(
         # Citizen confirmed the (low-confidence) AI guess explicitly.
         department, needs_triage = category.department, False
 
+    dup_report, dup_flag_type, dup_detail = find_duplicate_report(
+        db,
+        image_sha256=img_sha,
+        image_dhash=img_dhash,
+        category_id=category.id,
+        latitude=latitude,
+        longitude=longitude,
+    )
+
     now = datetime.now(timezone.utc)
     seq = (db.scalar(select(func.count()).select_from(Report)) or 0) + 1001
     report = Report(
@@ -160,9 +183,16 @@ async def create_report(
         title=category.label,
         description=description.strip(),
         image_path=_save_jpeg(data),
+        image_sha256=img_sha,
+        image_dhash=img_dhash,
         latitude=latitude,
         longitude=longitude,
         address=address.strip(),
+        ward=ward.strip() or user.ward or "Ward 9",
+        city=city.strip() or user.city or "Raipur",
+        state=user.state or "Chhattisgarh",
+        is_duplicate=dup_report is not None,
+        duplicate_of_id=dup_report.id if dup_report else None,
         status=Status.submitted,
         priority=category.default_priority,
         ai_label=ai_label,
@@ -182,6 +212,36 @@ async def create_report(
     else:
         how = f"Category set to {category.label} by citizen (AI model not trained yet)"
     db.add(ReportEvent(report_id=report.id, kind="routed", actor="CivicLens AI", message=f"{how} → routed to {department.name}"))
+
+    points_awarded = 0
+    reward_note = ""
+    if dup_report is not None and dup_flag_type and dup_detail:
+        reward_note = f"Duplicate detected ({dup_detail}) — 0 Swachh Points awarded."
+        record_flag(
+            db,
+            user_id=user.id,
+            entity_type="report",
+            entity_id=report.id,
+            flag_type=dup_flag_type,
+            severity="warn",
+            details=dup_detail,
+        )
+        db.add(ReportEvent(report_id=report.id, kind="note", actor="Anti-Gaming Guard", message=dup_detail))
+    elif user.is_flagged:
+        reward_note = "Account flagged for review — points suspended."
+    else:
+        entry = award_points(
+            db,
+            user=user,
+            delta=POINTS_REPORT_SUBMIT,
+            action_type="report_submit",
+            source_type="report",
+            source_id=report.id,
+            description=f"Valid report {report.reference}: {category.label}",
+        )
+        points_awarded = entry.delta if entry else 0
+        reward_note = f"+{points_awarded} Swachh Points added to your wallet!"
+
     db.commit()
     db.refresh(report)
     notifications.notify_report_created(
@@ -196,7 +256,7 @@ async def create_report(
         longitude=report.longitude,
         due_at=report.due_at,
     )
-    return to_detail(db, report, user)
+    return to_detail(db, report, user, points_awarded=points_awarded, reward_note=reward_note)
 
 
 # ---------- read ----------
@@ -370,6 +430,41 @@ def email_authority(
     )
 
 
+@router.post("/reports/{report_id}/cleanups", response_model=CleanupCreateResult, status_code=201)
+async def submit_cleanup_proof(
+    report_id: int,
+    after_image: UploadFile = File(...),
+    difficulty: CleanupDifficulty = Form(CleanupDifficulty.easy),
+    waste_kg_estimate: float = Form(0.0, ge=0, le=5000),
+    latitude: float | None = Form(None, ge=-90, le=90),
+    longitude: float | None = Form(None, ge=-180, le=180),
+    notes: str = Form("", max_length=255),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Submit before/after clean-up proof for Swachh Points (50-200 pts with geofence & verification)."""
+    r = _get_report(db, report_id)
+    data = await _read_image(after_image)
+    after_sha, after_dhash = image_hashes(data)
+    saved_name = _save_jpeg(data)
+    cleanup, note = create_cleanup_submission(
+        db,
+        report=r,
+        user=user,
+        after_image_path=saved_name,
+        after_sha256=after_sha,
+        after_dhash=after_dhash,
+        difficulty=difficulty,
+        waste_kg_estimate=waste_kg_estimate,
+        latitude=latitude,
+        longitude=longitude,
+        notes=notes,
+    )
+    db.commit()
+    db.refresh(cleanup)
+    return CleanupCreateResult(cleanup=to_cleanup_out(db, cleanup, user), message=note)
+
+
 # ---------- staff ----------
 def _check_scope(user: User, r: Report) -> None:
     if user.role == Role.officer and user.department_id != r.department_id:
@@ -387,6 +482,25 @@ def update_status(
     label = body.status.value.replace("_", " ")
     msg = f"Status changed to {label}" + (f" — {body.note.strip()}" if body.note.strip() else "")
     db.add(ReportEvent(report_id=r.id, kind="status", actor=f"{user.name}", message=msg))
+
+    if body.status == Status.rejected:
+        active_entries = db.scalars(
+            select(PointLedger).where(
+                PointLedger.source_type == "report",
+                PointLedger.source_id == r.id,
+                PointLedger.status == LedgerStatus.posted,
+                PointLedger.delta > 0,
+            )
+        ).all()
+        for entry in active_entries:
+            reverse_ledger_entry(
+                db,
+                entry=entry,
+                actor=user,
+                reason=body.note.strip() or "Report rejected",
+                apply_strike=True,
+            )
+
     db.commit()
     db.refresh(r)
     notifications.notify_status_changed(

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { AlertTriangle, ArrowRight, Building2, Camera, CheckCircle2, Clock3, FolderOpen, Sparkles, Timer, TrendingUp } from "lucide-react";
+import { AlertTriangle, ArrowRight, Award, Building2, Camera, CheckCircle2, Clock3, Flame, FolderOpen, Sparkles, Timer, TrendingUp } from "lucide-react";
 import { PageHeader } from "@/components/layout/AppShell";
 import { StatCard } from "@/components/StatCard";
 import { ReportCard } from "@/components/ReportCard";
@@ -80,6 +80,7 @@ export function HomePage() {
   const dash = useAsync(() => api.dashboard(scope), [scope]);
   const recent = useAsync(() => api.reports({ scope: "mine", limit: 4 }), []);
   const cats = useAsync(() => api.categories(), []);
+  const wallet = useAsync(() => api.wallet(), []);
 
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
@@ -147,6 +148,38 @@ export function HomePage() {
           </span>
         </div>
       </motion.button>
+
+      {wallet.data && (
+        <Link
+          to="/rewards"
+          className="surface mb-6 flex flex-wrap items-center justify-between gap-3 rounded-3xl px-5 py-4 transition-transform hover:-translate-y-0.5"
+        >
+          <div className="flex items-center gap-3.5">
+            <span className="grid size-11 place-items-center rounded-2xl bg-primary-soft text-primary">
+              <Award className="size-5" />
+            </span>
+            <div>
+              <p className="eyebrow !text-[10px]">Swachh Wallet · {wallet.data.tier.label}</p>
+              <p className="font-display text-xl font-extrabold tabular">
+                {wallet.data.points_balance.toLocaleString()} pts
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+            <span className="inline-flex items-center gap-1 rounded-full bg-warning-soft px-3 py-1 text-warning">
+              <Flame className="size-3.5" /> {wallet.data.weekly_streak}w streak
+            </span>
+            {wallet.data.points_expiring > 0 && (
+              <span className="rounded-full bg-muted px-3 py-1 text-muted-foreground">
+                {wallet.data.points_expiring} expiring soon
+              </span>
+            )}
+            <span className="flex items-center gap-1 text-primary">
+              Open wallet <ArrowRight className="size-3.5" />
+            </span>
+          </div>
+        </Link>
+      )}
 
       {/* Quick report by issue type */}
       {cats.data && cats.data.length > 0 && (

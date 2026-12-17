@@ -12,6 +12,7 @@ import { ReportPage } from "@/pages/Report";
 import { ReportsPage } from "@/pages/Reports";
 import { ReportDetailPage } from "@/pages/ReportDetail";
 import { ProfilePage } from "@/pages/Profile";
+import { RewardsPage } from "@/pages/Rewards";
 
 const ConsolePage = lazy(() => import("@/pages/Console").then((m) => ({ default: m.ConsolePage })));
 
@@ -54,6 +55,7 @@ export default function App() {
                 <Route path="report" element={<ReportPage />} />
                 <Route path="reports" element={<ReportsPage />} />
                 <Route path="reports/:id" element={<ReportDetailPage />} />
+                <Route path="rewards" element={<RewardsPage />} />
                 <Route path="profile" element={<ProfilePage />} />
                 <Route element={<StaffOnly />}>
                   <Route path="console" element={<Suspense fallback={<Splash />}><ConsolePage /></Suspense>} />

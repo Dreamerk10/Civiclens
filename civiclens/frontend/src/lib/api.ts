@@ -1,49 +1,34 @@
 import type {
+  AdoptedSpot,
+  AntiGamingFlag,
+  CampaignHashtag,
   Category,
   ClassifyResult,
+  CleanupCreateResult,
+  CleanupDifficulty,
+  CleanupItem,
   Dashboard,
   Department,
   EmailAuthorityResult,
   Health,
+  ImpactCardData,
+  Leaderboard,
+  LedgerEntry,
+  QuestJoinResult,
   ReportDetail,
   ReportList,
+  SpotCheckinResult,
   Status,
+  TeamQuest,
   User,
+  UserSegment,
+  WalletSummary,
 } from "./types";
 
 const TOKEN_KEY = "civiclens.token";
 const SERVER_KEY = "civiclens.server";
-const CACHE_PREFIX = "civiclens.cache.";
 
-/** Offline copies of reports, saved in localStorage. Deleted on login/logout. */
-function cacheGet<T>(key: string): T | null {
-  try {
-    const raw = localStorage.getItem(CACHE_PREFIX + key);
-    return raw ? (JSON.parse(raw) as T) : null;
-  } catch {
-    return null;
-  }
-}
-
-function cacheSet(key: string, value: unknown) {
-  try {
-    localStorage.setItem(CACHE_PREFIX + key, JSON.stringify(value));
-  } catch {
-    /* storage full or unavailable */
-  }
-}
-
-function cacheClear() {
-  try {
-    Object.keys(localStorage)
-      .filter((k) => k.startsWith(CACHE_PREFIX))
-      .forEach((k) => localStorage.removeItem(k));
-  } catch {
-    /* storage unavailable */
-  }
-}
-
-/** Server URL priority: user-set (Profile -> Server) -> build-time VITE_API_URL -> same origin (dev proxy). */
+/** Server URL priority: user-set (Profile → Server) → build-time VITE_API_URL → same origin (dev proxy). */
 export function getServerUrl(): string {
   try {
     const saved = localStorage.getItem(SERVER_KEY);
@@ -68,14 +53,8 @@ export const token = {
       return null;
     }
   },
-  set: (t: string) => {
-    cacheClear();
-    localStorage.setItem(TOKEN_KEY, t);
-  },
-  clear: () => {
-    cacheClear();
-    localStorage.removeItem(TOKEN_KEY);
-  },
+  set: (t: string) => localStorage.setItem(TOKEN_KEY, t),
+  clear: () => localStorage.removeItem(TOKEN_KEY),
 };
 
 export class ApiError extends Error {
@@ -122,21 +101,6 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await res.json()) as T;
 }
 
-/** GET with offline fallback: save the answer; if there is no connection, use the saved one. */
-async function requestCached<T>(path: string, save = true): Promise<T> {
-  try {
-    const data = await request<T>(path);
-    if (save) cacheSet(path, data);
-    return data;
-  } catch (e) {
-    if (e instanceof ApiError && e.status === 0) {
-      const saved = cacheGet<T>(path);
-      if (saved) return saved;
-    }
-    throw e;
-  }
-}
-
 const json = (body: unknown) => JSON.stringify(body);
 
 export interface ReportQuery {
@@ -160,15 +124,49 @@ export interface NewReport {
   longitude?: number | null;
 }
 
+export interface RegisterPayload {
+  name: string;
+  email: string;
+  password: string;
+  referral_code?: string;
+  ward?: string;
+  city?: string;
+  state?: string;
+  segment?: UserSegment;
+  org_name?: string;
+}
+
+export interface ProfileUpdatePayload {
+  ward?: string;
+  city?: string;
+  state?: string;
+  segment?: UserSegment;
+  org_name?: string;
+  public_anonymous?: boolean;
+}
+
+export interface CleanupSubmissionInput {
+  after_image: File;
+  difficulty: CleanupDifficulty;
+  waste_kg_estimate?: number;
+  latitude?: number | null;
+  longitude?: number | null;
+  notes?: string;
+}
+
 export const api = {
   login: (email: string, password: string) =>
     request<{ access_token: string; user: User }>("/api/auth/login", { method: "POST", body: json({ email, password }) }),
-  register: (name: string, email: string, password: string) =>
-    request<{ access_token: string; user: User }>("/api/auth/register", {
+  register: (payload: RegisterPayload | string, email?: string, password?: string) => {
+    const body = typeof payload === "string" ? { name: payload, email, password } : payload;
+    return request<{ access_token: string; user: User }>("/api/auth/register", {
       method: "POST",
-      body: json({ name, email, password }),
-    }),
+      body: json(body),
+    });
+  },
   me: () => request<User>("/api/auth/me"),
+  updateMe: (payload: ProfileUpdatePayload) =>
+    request<User>("/api/auth/me", { method: "PATCH", body: json(payload) }),
   health: () => request<Health>("/api/health"),
   departments: () => request<Department[]>("/api/auth/departments"),
   categories: () => request<Category[]>("/api/categories"),
@@ -195,10 +193,9 @@ export const api = {
     Object.entries(query).forEach(([k, v]) => {
       if (v !== undefined && v !== "" && v !== false) p.set(k, String(v));
     });
-    // Only the first page without a search word is saved for offline use.
-    return requestCached<ReportList>(`/api/reports?${p.toString()}`, !query.offset && !query.q);
+    return request<ReportList>(`/api/reports?${p.toString()}`);
   },
-  report: (id: number) => requestCached<ReportDetail>(`/api/reports/${id}`),
+  report: (id: number) => request<ReportDetail>(`/api/reports/${id}`),
   upvote: (id: number) => request<ReportDetail>(`/api/reports/${id}/upvote`, { method: "POST" }),
   reviewReport: (id: number, is_solved: boolean, comment = "") =>
     request<ReportDetail>(`/api/reports/${id}/review`, { method: "POST", body: json({ is_solved, comment }) }),
@@ -209,4 +206,60 @@ export const api = {
     request<ReportDetail>(`/api/reports/${id}/reassign`, { method: "PATCH", body: json({ category_key }) }),
   emailAuthority: (id: number, note = "") =>
     request<EmailAuthorityResult>(`/api/reports/${id}/notify`, { method: "POST", body: json({ note }) }),
+
+  submitCleanup: (reportId: number, payload: CleanupSubmissionInput) => {
+    const fd = new FormData();
+    fd.append("after_image", payload.after_image);
+    fd.append("difficulty", payload.difficulty);
+    if (payload.waste_kg_estimate != null) fd.append("waste_kg_estimate", String(payload.waste_kg_estimate));
+    if (payload.latitude != null) fd.append("latitude", String(payload.latitude));
+    if (payload.longitude != null) fd.append("longitude", String(payload.longitude));
+    if (payload.notes) fd.append("notes", payload.notes);
+    return request<CleanupCreateResult>(`/api/reports/${reportId}/cleanups`, { method: "POST", body: fd });
+  },
+
+  wallet: () => request<WalletSummary>("/api/rewards/wallet"),
+  leaderboard: (params: { level?: string; segment?: string; cadence?: string; location?: string } = {}) => {
+    const p = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v) p.set(k, v);
+    });
+    return request<Leaderboard>(`/api/rewards/leaderboard?${p.toString()}`);
+  },
+  pendingCleanups: () => request<CleanupItem[]>("/api/rewards/cleanups/pending"),
+  peerVerifyCleanup: (cleanupId: number, approved: boolean, comment = "") =>
+    request<CleanupItem>(`/api/rewards/cleanups/${cleanupId}/verify`, { method: "POST", body: json({ approved, comment }) }),
+  officialVerifyCleanup: (cleanupId: number, approved: boolean, comment = "") =>
+    request<CleanupItem>(`/api/rewards/cleanups/${cleanupId}/official-verify`, { method: "POST", body: json({ approved, comment }) }),
+
+  spots: () => request<AdoptedSpot[]>("/api/rewards/spots"),
+  adoptSpot: (payload: { name: string; address?: string; ward?: string; latitude?: number | null; longitude?: number | null }) =>
+    request<AdoptedSpot>("/api/rewards/spots", { method: "POST", body: json(payload) }),
+  spotCheckin: (spotId: number, payload: { image: File; latitude?: number | null; longitude?: number | null; note?: string }) => {
+    const fd = new FormData();
+    fd.append("image", payload.image);
+    if (payload.latitude != null) fd.append("latitude", String(payload.latitude));
+    if (payload.longitude != null) fd.append("longitude", String(payload.longitude));
+    if (payload.note) fd.append("note", payload.note);
+    return request<SpotCheckinResult>(`/api/rewards/spots/${spotId}/checkin`, { method: "POST", body: fd });
+  },
+
+  quests: () => request<TeamQuest[]>("/api/rewards/quests"),
+  joinQuest: (questId: number) => request<QuestJoinResult>(`/api/rewards/quests/${questId}/join`, { method: "POST" }),
+
+  antiGamingFlags: () => request<AntiGamingFlag[]>("/api/rewards/anti-gaming/flags"),
+  reverseLedger: (entryId: number, reason: string, apply_strike = true) =>
+    request<LedgerEntry>(`/api/rewards/ledger/${entryId}/reverse`, { method: "POST", body: json({ reason, apply_strike }) }),
+  unflagUser: (userId: number) => request<{ status: string; user_id: number; is_flagged: boolean }>(`/api/rewards/users/${userId}/unflag`, { method: "POST" }),
+
+  impactCardData: (params: { report_id?: number; cleanup_id?: number } = {}) => {
+    const p = new URLSearchParams();
+    if (params.report_id != null) p.set("report_id", String(params.report_id));
+    if (params.cleanup_id != null) p.set("cleanup_id", String(params.cleanup_id));
+    const qs = p.toString();
+    return request<ImpactCardData>(`/api/impact/card-data${qs ? `?${qs}` : ""}`);
+  },
+  hashtags: () => request<CampaignHashtag[]>("/api/impact/hashtags"),
+  logImpactShare: (payload: { report_id?: number | null; cleanup_id?: number | null; template: string; channel: string; hashtags: string[] }) =>
+    request<{ id: number }>("/api/impact/shares", { method: "POST", body: json(payload) }),
 };

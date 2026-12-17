@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { motion } from "framer-motion";
-import { ArrowUpRight, Bot, Building2, CalendarClock, CheckCircle2, ChevronLeft, ExternalLink, Flag, Mail, MapPin, Shuffle, ThumbsUp, User as UserIcon, XCircle } from "lucide-react";
+import { ArrowUpRight, Award, Bot, Building2, CalendarClock, Camera, Check, CheckCircle2, ChevronLeft, ExternalLink, Flag, ImagePlus, Mail, MapPin, Share2, Shuffle, Sparkles, ThumbsUp, User as UserIcon, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { EscalationLadder } from "@/components/EscalationLadder";
+import { ImpactCardSheet } from "@/components/ImpactCardSheet";
 import { EscalatedBadge, OverdueBadge, PriorityBadge, StatusBadge } from "@/components/badges";
 import { ErrorState } from "@/components/States";
 import { Timeline } from "@/components/Timeline";
@@ -16,8 +17,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api, imageUrl } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAsync } from "@/lib/hooks";
-import { categoryIcon, categoryTint, dueLabel, formatDateTime, isStaff, STATUS_META } from "@/lib/utils";
-import type { ReportDetail, Status } from "@/lib/types";
+import { getPositionDetailed, pickPhoto } from "@/lib/native";
+import { categoryIcon, categoryTint, dueLabel, formatDateTime, isStaff, STATUS_META, timeAgo } from "@/lib/utils";
+import type { CleanupDifficulty, CleanupItem, ReportDetail, Status } from "@/lib/types";
 
 const STAFF_STATUSES: Status[] = ["assigned", "in_progress", "resolved", "rejected"];
 
@@ -45,6 +47,15 @@ export function ReportDetailPage() {
   const [note, setNote] = useState("");
   const [rerouteOpen, setRerouteOpen] = useState(false);
   const [rerouteKey, setRerouteKey] = useState("");
+  const [showAfter, setShowAfter] = useState(true);
+  const [impactOpen, setImpactOpen] = useState(false);
+  const [impactCleanupId, setImpactCleanupId] = useState<number | undefined>(undefined);
+  const [cleanupOpen, setCleanupOpen] = useState(false);
+  const [afterFile, setAfterFile] = useState<File | null>(null);
+  const [afterPreview, setAfterPreview] = useState<string | null>(null);
+  const [difficulty, setDifficulty] = useState<CleanupDifficulty>("medium");
+  const [wasteKg, setWasteKg] = useState("2");
+  const [cleanupNotes, setCleanupNotes] = useState("");
   const cats = useAsync(() => (staff ? api.categories() : Promise.resolve([])), [staff]);
 
   // Real-time polling so community verification counts & status updates appear live.
@@ -92,6 +103,67 @@ export function ReportDetailPage() {
     }
   }
 
+  async function chooseAfterPhoto(source: "camera" | "gallery") {
+    try {
+      const picked = await pickPhoto(source);
+      if (!picked) return;
+      if (afterPreview) URL.revokeObjectURL(afterPreview);
+      setAfterFile(picked);
+      setAfterPreview(URL.createObjectURL(picked));
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  }
+
+  async function submitCleanup(e: React.FormEvent) {
+    e.preventDefault();
+    if (!r || !afterFile) return;
+    setBusy("cleanup");
+    try {
+      const loc = await getPositionDetailed();
+      const res = await api.submitCleanup(r.id, {
+        after_image: afterFile,
+        difficulty,
+        waste_kg_estimate: Number(wasteKg) || 0,
+        latitude: loc.coords?.latitude,
+        longitude: loc.coords?.longitude,
+        notes: cleanupNotes,
+      });
+      toast.success(res.message);
+      setCleanupOpen(false);
+      setAfterFile(null);
+      if (afterPreview) URL.revokeObjectURL(afterPreview);
+      setAfterPreview(null);
+      setCleanupNotes("");
+      await reload();
+      setImpactCleanupId(res.cleanup.id);
+      setImpactOpen(true);
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function voteCleanup(c: CleanupItem, approved: boolean, official = false) {
+    if (!r) return;
+    setBusy(`cv-${c.id}`);
+    try {
+      if (official) {
+        await api.officialVerifyCleanup(c.id, approved);
+        toast.success(approved ? "Clean-up officially verified!" : "Clean-up rejected");
+      } else {
+        await api.peerVerifyCleanup(c.id, approved);
+        toast.success(approved ? "Peer approval recorded" : "Clean-up flagged for review");
+      }
+      await reload();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
   if (error) return <ErrorState message={error} onRetry={reload} />;
   if (loading || !r)
     return (
@@ -109,22 +181,41 @@ export function ReportDetailPage() {
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-      <button onClick={() => (window.history.length > 1 ? navigate(-1) : navigate("/reports"))} className="mb-5 flex h-10 items-center gap-1 rounded-full border bg-card pl-2.5 pr-4 text-sm font-semibold transition-colors hover:bg-muted">
-        <ChevronLeft className="size-[18px]" /> Back
-      </button>
+      <div className="mb-5 flex items-center justify-between gap-2">
+        <button onClick={() => (window.history.length > 1 ? navigate(-1) : navigate("/reports"))} className="flex h-10 items-center gap-1 rounded-full border bg-card pl-2.5 pr-4 text-sm font-semibold transition-colors hover:bg-muted">
+          <ChevronLeft className="size-[18px]" /> Back
+        </button>
+        <Button
+          size="sm"
+          variant="soft"
+          onClick={() => {
+            setImpactCleanupId(r.cleanups[0]?.id);
+            setImpactOpen(true);
+          }}
+        >
+          <Share2 /> Share Impact Card
+        </Button>
+      </div>
 
       <div className="grid gap-5 lg:grid-cols-5">
         <div className="space-y-5 lg:col-span-3">
           <div className="relative overflow-hidden rounded-[32px] bg-muted">
-            <img src={imageUrl(r.image_url)} alt={r.title} className="aspect-[4/3] w-full object-cover" />
+            <img src={imageUrl(r.after_image_url && showAfter ? r.after_image_url : r.image_url)} alt={r.title} className="aspect-[4/3] w-full object-cover" />
             <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-black/20" />
             {["left-4 top-4 border-l-[3px] border-t-[3px] rounded-tl-xl", "right-4 top-4 border-r-[3px] border-t-[3px] rounded-tr-xl", "left-4 bottom-4 border-l-[3px] border-b-[3px] rounded-bl-xl", "right-4 bottom-4 border-r-[3px] border-b-[3px] rounded-br-xl"].map((c) => (
               <span key={c} className={`pointer-events-none absolute size-7 border-signal ${c}`} />
             ))}
-            <div className="absolute left-7 top-7 flex gap-1.5">
+            <div className="absolute left-7 top-7 flex flex-wrap gap-1.5">
               <StatusBadge status={r.status} />
               {r.is_overdue && <OverdueBadge />}
+              {r.is_duplicate && <Badge tone="warning">Duplicate</Badge>}
             </div>
+            {r.after_image_url && (
+              <div className="absolute bottom-6 right-6 flex gap-1 rounded-full bg-black/65 p-1 backdrop-blur">
+                <button onClick={() => setShowAfter(false)} className={`rounded-full px-3 py-1 font-mono text-[10px] font-bold uppercase ${!showAfter ? "bg-white text-black" : "text-white/80"}`}>Before</button>
+                <button onClick={() => setShowAfter(true)} className={`rounded-full px-3 py-1 font-mono text-[10px] font-bold uppercase ${showAfter ? "bg-signal text-signal-foreground" : "text-white/80"}`}>After</button>
+              </div>
+            )}
           </div>
 
           <div>
@@ -276,6 +367,79 @@ export function ReportDetailPage() {
           )}
 
           <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Award className="size-4 text-primary" /> Clean-up proof & points
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <p className="text-xs text-muted-foreground">
+                Cleaned up this spot? Upload a geo-tagged Before/After photo to earn <strong>50–200 Swachh Points</strong>.
+              </p>
+              <Button size="sm" className="w-full" onClick={() => setCleanupOpen(true)}>
+                <Camera /> Log Clean-up Proof (+50–200 pts)
+              </Button>
+              {r.cleanups.length > 0 && (
+                <div className="space-y-3 pt-2">
+                  {r.cleanups.map((c) => {
+                    const canPeerVote = user && c.user_id !== user.id && c.verification_status === "pending" && c.my_vote === null;
+                    return (
+                      <div key={c.id} className="rounded-2xl border bg-muted/35 p-3 text-xs">
+                        <div className="grid grid-cols-2 gap-2">
+                          <img src={imageUrl(c.before_image_url)} alt="Before" className="aspect-[4/3] w-full rounded-xl object-cover" />
+                          <img src={imageUrl(c.after_image_url)} alt="After" className="aspect-[4/3] w-full rounded-xl object-cover" />
+                        </div>
+                        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5">
+                          <span className="font-bold">{c.user_name} · +{c.points_awarded} pts</span>
+                          <Badge tone={c.verification_status === "verified" ? "success" : c.verification_status === "rejected" ? "danger" : "warning"}>
+                            {c.verification_status}
+                          </Badge>
+                        </div>
+                        <p className="mt-1 text-muted-foreground">
+                          {c.difficulty} {c.waste_kg_estimate > 0 ? `· ${c.waste_kg_estimate}kg` : ""} · {c.geofence_ok ? "Geofence OK" : "Out of geofence"} · {c.peer_approvals}/2 peer checks · {timeAgo(c.created_at)}
+                        </p>
+                        <div className="mt-2.5 flex flex-wrap gap-1.5">
+                          {canPeerVote && (
+                            <>
+                              <Button size="sm" loading={busy === `cv-${c.id}`} onClick={() => voteCleanup(c, true)}>
+                                <Check /> Peer verify
+                              </Button>
+                              <Button size="sm" variant="outline" loading={busy === `cv-${c.id}`} onClick={() => voteCleanup(c, false)}>
+                                Flag
+                              </Button>
+                            </>
+                          )}
+                          {staff && c.verification_status === "pending" && (
+                            <>
+                              <Button size="sm" variant="soft" loading={busy === `cv-${c.id}`} onClick={() => voteCleanup(c, true, true)}>
+                                Official approve
+                              </Button>
+                              <Button size="sm" variant="destructive" loading={busy === `cv-${c.id}`} onClick={() => voteCleanup(c, false, true)}>
+                                Reject
+                              </Button>
+                            </>
+                          )}
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="ml-auto"
+                            onClick={() => {
+                              setImpactCleanupId(c.id);
+                              setImpactOpen(true);
+                            }}
+                          >
+                            <Sparkles /> Before/After Card
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
             <CardHeader><CardTitle>Timeline</CardTitle></CardHeader>
             <CardContent><Timeline events={r.events} /></CardContent>
           </Card>
@@ -300,6 +464,52 @@ export function ReportDetailPage() {
           Move report
         </Button>
       </Sheet>
+
+      <Sheet open={cleanupOpen} onOpenChange={setCleanupOpen} title="Log Clean-up Proof" description="Upload a clear after-photo from the site. GPS geofence (250m) & duplicate checks apply automatically.">
+        <form onSubmit={submitCleanup} className="space-y-4">
+          {afterPreview ? (
+            <div className="relative overflow-hidden rounded-2xl bg-muted">
+              <img src={afterPreview} alt="After clean-up preview" className="aspect-[4/3] w-full object-cover" />
+              <Button type="button" size="sm" variant="secondary" className="absolute bottom-3 right-3" onClick={() => chooseAfterPhoto("gallery")}>
+                Change photo
+              </Button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2.5">
+              <Button type="button" variant="outline" onClick={() => chooseAfterPhoto("camera")}>
+                <Camera /> Take after photo
+              </Button>
+              <Button type="button" variant="outline" onClick={() => chooseAfterPhoto("gallery")}>
+                <ImagePlus /> Gallery
+              </Button>
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <Label htmlFor="cu-diff">Effort / difficulty</Label>
+              <Select id="cu-diff" value={difficulty} onChange={(e) => setDifficulty(e.target.value as CleanupDifficulty)}>
+                <option value="easy">Easy · 50 pts</option>
+                <option value="medium">Medium · 100 pts (verified)</option>
+                <option value="hard">Hard · 150 pts (verified)</option>
+                <option value="critical">Critical · 200 pts (verified)</option>
+              </Select>
+            </div>
+            <div>
+              <Label htmlFor="cu-kg">Waste cleared (kg)</Label>
+              <Input id="cu-kg" type="number" min="0" max="5000" step="0.5" value={wasteKg} onChange={(e) => setWasteKg(e.target.value)} />
+            </div>
+          </div>
+          <div>
+            <Label htmlFor="cu-notes">Notes (optional)</Label>
+            <Input id="cu-notes" value={cleanupNotes} onChange={(e) => setCleanupNotes(e.target.value)} placeholder="e.g. Cleared 2kg plastic and swept corner" maxLength={255} />
+          </div>
+          <Button type="submit" size="lg" className="w-full" disabled={!afterFile} loading={busy === "cleanup"}>
+            Submit Clean-up Proof
+          </Button>
+        </form>
+      </Sheet>
+
+      <ImpactCardSheet open={impactOpen} onOpenChange={setImpactOpen} reportId={r.id} cleanupId={impactCleanupId} />
       <Link to="/reports" className="sr-only">All reports</Link>
     </motion.div>
   );

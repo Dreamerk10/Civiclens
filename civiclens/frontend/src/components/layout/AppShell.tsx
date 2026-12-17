@@ -1,6 +1,6 @@
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { Camera, LayoutDashboard, ListChecks, Moon, ShieldCheck, Sun, UserRound, type LucideIcon } from "lucide-react";
+import { Award, Camera, LayoutDashboard, ListChecks, Moon, ShieldCheck, Sun, UserRound, type LucideIcon } from "lucide-react";
 import { Logo, LogoMark, Wordmark } from "../Logo";
 import { useAuth } from "@/lib/auth";
 import { useTheme } from "@/lib/theme";
@@ -17,6 +17,7 @@ interface NavItem {
 const ITEMS: NavItem[] = [
   { to: "/", label: "Home", icon: LayoutDashboard, end: true },
   { to: "/reports", label: "Reports", icon: ListChecks },
+  { to: "/rewards", label: "Rewards", icon: Award },
   { to: "/console", label: "Console", icon: ShieldCheck, staffOnly: true },
   { to: "/profile", label: "Profile", icon: UserRound },
 ];
@@ -99,12 +100,12 @@ function Dock() {
   const left = items.slice(0, 2);
   const right = items.slice(2);
   const tab = ({ to, label, icon: Icon, end }: NavItem) => (
-    <NavLink key={to} to={to} end={end} className="relative flex h-14 flex-1 flex-col items-center justify-center gap-0.5">
+    <NavLink key={to} to={to} end={end} className="relative flex h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-1">
       {({ isActive }) => (
         <>
-          {isActive && <motion.span layoutId="dock-pill" className="absolute inset-x-1 inset-y-1 rounded-full bg-primary-soft" transition={{ type: "spring", stiffness: 520, damping: 38 }} />}
-          <Icon className={cn("relative size-[21px] transition-colors", isActive ? "text-primary" : "text-muted-foreground")} strokeWidth={isActive ? 2.4 : 1.9} />
-          <span className={cn("relative text-[10px] font-semibold tracking-wide", isActive ? "text-primary" : "text-muted-foreground")}>{label}</span>
+          {isActive && <motion.span layoutId="dock-pill" className="absolute inset-x-0.5 inset-y-1 rounded-full bg-primary-soft" transition={{ type: "spring", stiffness: 520, damping: 38 }} />}
+          <Icon className={cn("relative size-[20px] transition-colors", isActive ? "text-primary" : "text-muted-foreground")} strokeWidth={isActive ? 2.4 : 1.9} />
+          <span className={cn("relative truncate text-[10px] font-semibold tracking-wide", isActive ? "text-primary" : "text-muted-foreground")}>{label}</span>
         </>
       )}
     </NavLink>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlertTriangle, ArrowUpRight, FolderOpen, Inbox, Loader2, Search, ShieldAlert, Timer } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, CheckCircle2, FolderOpen, Inbox, Loader2, Search, ShieldAlert, Timer, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/AppShell";
 import { OverdueBadge, PriorityBadge, StatusBadge } from "@/components/badges";
@@ -9,7 +9,7 @@ import { EmptyState, ErrorState, ReportCardSkeleton } from "@/components/States"
 import { StatCard } from "@/components/StatCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Select } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -17,9 +17,9 @@ import { api, imageUrl } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAsync, useDebounced } from "@/lib/hooks";
 import { categoryIcon, dueLabel, STATUS_META, timeAgo } from "@/lib/utils";
-import type { ReportBrief, Status } from "@/lib/types";
+import type { AntiGamingFlag, CleanupItem, ReportBrief, Status } from "@/lib/types";
 
-type View = "open" | "overdue" | "triage" | "all";
+type View = "open" | "overdue" | "triage" | "trust" | "all";
 const STATUSES: Status[] = ["submitted", "assigned", "in_progress", "resolved", "rejected"];
 
 export function ConsolePage() {
@@ -34,6 +34,9 @@ export function ConsolePage() {
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   const [saving, setSaving] = useState<number | null>(null);
+  const [pendingCleanups, setPendingCleanups] = useState<CleanupItem[]>([]);
+  const [flags, setFlags] = useState<AntiGamingFlag[]>([]);
+  const [trustBusy, setTrustBusy] = useState<string | null>(null);
 
   const dash = useAsync(() => api.dashboard(scope === "department" ? "department" : "city"), [scope, tick]);
 
@@ -41,6 +44,19 @@ export function ConsolePage() {
     let live = true;
     setLoading(true);
     setError(null);
+    if (view === "trust") {
+      Promise.all([api.pendingCleanups(), api.antiGamingFlags()])
+        .then(([cleanups, antiFlags]) => {
+          if (!live) return;
+          setPendingCleanups(cleanups);
+          setFlags(antiFlags);
+        })
+        .catch((e: Error) => live && setError(e.message))
+        .finally(() => live && setLoading(false));
+      return () => {
+        live = false;
+      };
+    }
     api
       .reports({ scope, q: dq || undefined, open: view === "open", overdue: view === "overdue", needs_triage: view === "triage", limit: 50 })
       .then((r) => live && setItems(r.items))
@@ -50,6 +66,32 @@ export function ConsolePage() {
       live = false;
     };
   }, [scope, view, dq, tick]);
+
+  async function verifyCleanup(c: CleanupItem, approved: boolean) {
+    setTrustBusy(`c-${c.id}`);
+    try {
+      await api.officialVerifyCleanup(c.id, approved);
+      toast.success(approved ? "Clean-up verified & points released" : "Clean-up rejected");
+      setTick((t) => t + 1);
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setTrustBusy(null);
+    }
+  }
+
+  async function clearUserFlag(userId: number) {
+    setTrustBusy(`u-${userId}`);
+    try {
+      await api.unflagUser(userId);
+      toast.success("Account flag & fraud strikes cleared");
+      setTick((t) => t + 1);
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setTrustBusy(null);
+    }
+  }
 
   async function changeStatus(r: ReportBrief, status: Status) {
     setSaving(r.id);
@@ -93,6 +135,7 @@ export function ConsolePage() {
               { value: "open", label: "Open" },
               { value: "overdue", label: "Overdue" },
               { value: "triage", label: "Needs triage" },
+              { value: "trust", label: "Trust & Verify" },
               { value: "all", label: "All" },
             ]}
           />
@@ -108,6 +151,68 @@ export function ConsolePage() {
           <ErrorState message={error} onRetry={() => setTick((t) => t + 1)} />
         ) : loading ? (
           <div className="space-y-3">{[0, 1, 2, 3].map((i) => <ReportCardSkeleton key={i} />)}</div>
+        ) : view === "trust" ? (
+          <div className="grid gap-5 lg:grid-cols-2">
+            <Card>
+              <CardHeader><CardTitle>Pending clean-up proofs ({pendingCleanups.length})</CardTitle></CardHeader>
+              <CardContent className="space-y-3">
+                {pendingCleanups.length === 0 ? (
+                  <EmptyState icon={CheckCircle2} title="No pending clean-ups" description="All clean-up submissions have been verified." />
+                ) : (
+                  pendingCleanups.map((c) => (
+                    <div key={c.id} className="rounded-2xl border bg-card p-3.5 text-xs">
+                      <div className="grid grid-cols-2 gap-2">
+                        <img src={imageUrl(c.before_image_url)} alt="Before" className="aspect-[4/3] w-full rounded-xl object-cover" />
+                        <img src={imageUrl(c.after_image_url)} alt="After" className="aspect-[4/3] w-full rounded-xl object-cover" />
+                      </div>
+                      <div className="mt-2.5 flex items-center justify-between gap-2">
+                        <span className="font-bold">{c.user_name} · +{c.points_awarded} pts</span>
+                        <Badge tone={c.geofence_ok ? "success" : "warning"}>{c.geofence_ok ? "Geofence OK" : "Out of radius"}</Badge>
+                      </div>
+                      <p className="mt-1 text-muted-foreground">{c.difficulty} · {c.peer_approvals} peer approvals · {timeAgo(c.created_at)}</p>
+                      <div className="mt-3 flex gap-2">
+                        <Button size="sm" loading={trustBusy === `c-${c.id}`} onClick={() => verifyCleanup(c, true)}>
+                          <CheckCircle2 /> Approve
+                        </Button>
+                        <Button size="sm" variant="destructive" loading={trustBusy === `c-${c.id}`} onClick={() => verifyCleanup(c, false)}>
+                          <XCircle /> Reject
+                        </Button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader><CardTitle>Anti-gaming & fraud alerts ({flags.length})</CardTitle></CardHeader>
+              <CardContent className="space-y-2.5">
+                {flags.length === 0 ? (
+                  <EmptyState icon={ShieldAlert} title="No anti-gaming alerts" description="Duplicate photos, geofence mismatches & fraud strikes appear here." />
+                ) : (
+                  flags.map((f) => (
+                    <div key={f.id} className="rounded-2xl border bg-card p-3.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold">{f.user_name}</span>
+                        <div className="flex items-center gap-1.5">
+                          <Badge tone={f.severity === "strike" ? "danger" : "warning"}>{f.flag_type}</Badge>
+                          {f.user_flagged && <Badge tone="danger">Flagged ({f.user_strikes})</Badge>}
+                        </div>
+                      </div>
+                      <p className="mt-1 text-muted-foreground">{f.details}</p>
+                      <div className="mt-2 flex items-center justify-between">
+                        <span className="text-[11px] text-muted-foreground">{timeAgo(f.created_at)}</span>
+                        {f.user_flagged && (
+                          <Button size="sm" variant="outline" loading={trustBusy === `u-${f.user_id}`} onClick={() => clearUserFlag(f.user_id)}>
+                            Unflag user
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+          </div>
         ) : items.length === 0 ? (
           <Card><EmptyState icon={view === "triage" ? ShieldAlert : Inbox} title={view === "triage" ? "Triage queue is clear" : "Nothing here"} description="No reports match this view right now." /></Card>
         ) : (

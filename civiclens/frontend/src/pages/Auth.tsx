@@ -1,12 +1,13 @@
 import { useState } from "react";
-import { Link, Navigate, useNavigate } from "react-router-dom";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import { ArrowUpRight, Eye, EyeOff, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Logo } from "@/components/Logo";
 import { Button } from "@/components/ui/button";
-import { Input, Label } from "@/components/ui/input";
+import { Input, Label, Select } from "@/components/ui/input";
 import { useAuth } from "@/lib/auth";
+import type { UserSegment } from "@/lib/types";
 
 const DEMOS = [
   { label: "Citizen", email: "demo@civiclens.app" },
@@ -39,9 +40,13 @@ function Hero({ compact = false }: { compact?: boolean }) {
 export function AuthPage({ mode }: { mode: "login" | "register" }) {
   const { user, login, register } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [referralCode, setReferralCode] = useState(() => searchParams.get("ref") ?? "");
+  const [ward, setWard] = useState("Ward 9");
+  const [segment, setSegment] = useState<UserSegment>("individual");
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -54,7 +59,16 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
     setBusy(true);
     setError(null);
     try {
-      const u = isLogin ? await login(email, password) : await register(name, email, password);
+      const u = isLogin
+        ? await login(email, password)
+        : await register({
+            name,
+            email,
+            password,
+            referral_code: referralCode.trim() || undefined,
+            ward: ward.trim() || "Ward 9",
+            segment,
+          });
       toast.success(`Welcome${isLogin ? " back" : ""}, ${u.name.split(" ")[0]}`);
       navigate("/", { replace: true });
     } catch (err) {
@@ -157,6 +171,29 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
                   </button>
                 </div>
               </div>
+              {!isLogin && (
+                <>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <Label htmlFor="ward">Ward / Area</Label>
+                      <Input id="ward" value={ward} onChange={(e) => setWard(e.target.value)} placeholder="Ward 9" />
+                    </div>
+                    <div>
+                      <Label htmlFor="segment">Segment</Label>
+                      <Select id="segment" value={segment} onChange={(e) => setSegment(e.target.value as UserSegment)}>
+                        <option value="individual">Citizen</option>
+                        <option value="school">School / NSS</option>
+                        <option value="company">Company</option>
+                        <option value="rwa">RWA</option>
+                      </Select>
+                    </div>
+                  </div>
+                  <div>
+                    <Label htmlFor="ref">Referral code <span className="font-normal normal-case tracking-normal text-muted-foreground">(optional · +25 pts for friend)</span></Label>
+                    <Input id="ref" value={referralCode} onChange={(e) => setReferralCode(e.target.value.toUpperCase())} placeholder="e.g. CLAARAV9" maxLength={16} />
+                  </div>
+                </>
+              )}
               {error && (
                 <p role="alert" className="rounded-2xl bg-danger-soft px-4 py-3 text-sm font-medium text-danger">
                   {error}

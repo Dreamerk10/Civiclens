@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowRight, Bot, Building2, Camera, Check, ChevronLeft, ImagePlus, Loader2, LocateFixed, MapPin, RotateCcw, Send, Sparkles, TriangleAlert } from "lucide-react";
+import { ArrowRight, Award, Bot, Building2, Camera, Check, ChevronLeft, ImagePlus, Loader2, LocateFixed, MapPin, RotateCcw, Send, Share2, Sparkles, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input, Label, Textarea } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { ConfidenceRing } from "@/components/ConfidenceRing";
+import { ImpactCardSheet } from "@/components/ImpactCardSheet";
 import { EmptyState } from "@/components/States";
 import { api } from "@/lib/api";
 import { useAsync } from "@/lib/hooks";
@@ -101,6 +102,7 @@ export function ReportPage() {
   const [geocoding, setGeocoding] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [created, setCreated] = useState<ReportDetail | null>(null);
+  const [impactOpen, setImpactOpen] = useState(false);
   const [phase, setPhase] = useState(0);
   const urlRef = useRef<string | null>(null);
 
@@ -243,6 +245,7 @@ export function ReportPage() {
     setCoords(null);
     setLocState("idle");
     setCreated(null);
+    setImpactOpen(false);
   }
 
   const showBack = step === "capture" || step === "review";
@@ -519,6 +522,13 @@ export function ReportPage() {
             <h1 className="mt-7 font-display text-[40px] font-extrabold leading-[0.95] tracking-tight">Report sent.</h1>
             <p className="mt-2.5 text-[15px] text-muted-foreground">The right team has been notified.</p>
 
+            {created.reward_note && (
+              <div className={cn("mt-4 inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-semibold", created.is_duplicate ? "bg-warning-soft text-warning" : "bg-primary-soft text-primary")}>
+                <Award className="size-4" />
+                {created.reward_note}
+              </div>
+            )}
+
             {/* Ticket */}
             <motion.div initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25, duration: 0.5, ease: [0.22, 1, 0.36, 1] }} className="bg-hero relative mt-8 w-full overflow-hidden rounded-[28px] text-left text-white shadow-2xl shadow-teal-900/30">
               <div className="p-6 pb-5">
@@ -547,9 +557,13 @@ export function ReportPage() {
             </motion.div>
 
             <div className="mt-6 grid w-full gap-3">
+              <Button size="lg" variant="signal" onClick={() => setImpactOpen(true)}>
+                <Share2 /> Share Impact Card
+              </Button>
               <Button size="lg" onClick={() => navigate(`/reports/${created.id}`, { replace: true })}>Track this report</Button>
               <Button size="lg" variant="outline" onClick={reset}><Camera /> Report another</Button>
             </div>
+            <ImpactCardSheet open={impactOpen} onOpenChange={setImpactOpen} reportId={created.id} />
           </motion.div>
         )}
       </AnimatePresence>
