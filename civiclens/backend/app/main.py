@@ -9,8 +9,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from .config import get_settings
-from .database import Base, SessionLocal, engine
-from .routers import auth, dashboard, reports
+from .database import Base, SessionLocal, engine, ensure_schema
+from .routers import auth, dashboard, impact, reports, rewards
 from .services.classifier import classifier
 from .services.escalation import escalation_loop
 from .services.seed import seed_demo, seed_reference_data
@@ -22,6 +22,7 @@ settings = get_settings()
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     Base.metadata.create_all(engine)
+    ensure_schema(engine)
     settings.upload_dir.mkdir(parents=True, exist_ok=True)
     with SessionLocal() as db:
         seed_reference_data(db)
@@ -48,6 +49,8 @@ app.add_middleware(
 app.include_router(auth.router)
 app.include_router(reports.router)
 app.include_router(dashboard.router)
+app.include_router(rewards.router)
+app.include_router(impact.router)
 settings.upload_dir.mkdir(parents=True, exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=settings.upload_dir), name="uploads")
 
